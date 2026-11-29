@@ -23,7 +23,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 @Config
 public class Launcher {
     // Feedforward. kV = power per RPM at NOMINAL_VOLTAGE. Tune kV FIRST with kP = kI = 0 (see tuning notes).
-    public static double kV =0.0002;
+    public static double kV =0.00024;
     public static double kS = 0.0;
 
     // Feedback on top of the feedforward.
@@ -75,7 +75,7 @@ public class Launcher {
     }
 
     public double getRPM() {
-        return motor.getVelocity() / 28.0 * 60.0;
+        return (motor.getVelocity() / 28.0 * 60.0)*0.5;
     }
 
     public void setTargetRPM(double rpm) {
