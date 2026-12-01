@@ -87,7 +87,7 @@ public class Tele extends CommandOpMode {
         if (alliance == Alliance.RED)
             Goal = ShootingCalc.RED_AUD;
         else
-            Goal = ShootingCalc.BLUE_AUD;
+            Goal = ShootingCalc.BLUE_REAR;
 
         // Created in init (not start) so the turret encoder can be reset during init_loop.
         r = new RoboModules(hardwareMap);
@@ -230,6 +230,7 @@ public class Tele extends CommandOpMode {
         telemetry.addData("turret at target", r.t.atTarget());
         telemetry.addData("side offset deg", "%+.1f  (robot x - goal x = %.1f)",
                 sideOffsetDeg(), robopose.x() - Goal.x());
+        telemetry.addData("turret goal y shift", "%+.1f in", turretGoalYShift());
         telemetry.addData("WRAP>180 jumps", "%d  (last %.0f -> %.0f)", wrapCount, lastWrapFrom, lastWrapTo);
         telemetry.addData("ENCODER OUT OF +-180?", Math.abs(turDeg) > 180 ? "YES -> will unwind " + Math.round(turErr) + " deg" : "no");
         if (Math.abs(turErr) > 180)
@@ -333,6 +334,20 @@ public class Tele extends CommandOpMode {
     public static double LEFT_SIDE_OFFSET_DEG = 0;   // robot x < goal x - threshold
     public static double RIGHT_SIDE_OFFSET_DEG =0; // robot x > goal x + threshold
 
+    // Turret-only aim point shift: when |robot x - goal x| > GOAL_Y_SHIFT_X_THRESHOLD,
+    // the goal y used for the turret moves up on the rear goal and down on the audience goal.
+    // The shooter (distance -> rpm/hood) still uses the real goal.
+    public static double GOAL_Y_SHIFT_X_THRESHOLD = 15;
+    public static double REAR_GOAL_Y_SHIFT = 3; // added to goal y (rear goal)
+    public static double AUD_GOAL_Y_SHIFT = 3;  // subtracted from goal y (audience goal)
+
+    /** Goal y shift used only for turret aiming, in inches. */
+    double turretGoalYShift() {
+        if (robopose == null || Goal == null) return 0;
+        if (Math.abs(robopose.x() - Goal.x()) <= GOAL_Y_SHIFT_X_THRESHOLD) return 0;
+        return goalName().equals("AUDIENCE") ? -AUD_GOAL_Y_SHIFT : REAR_GOAL_Y_SHIFT;
+    }
+
     /** The side correction currently being added to the turret angle, in degrees. */
     double sideOffsetDeg() {
         double dxGoal = robopose.x() - Goal.x();
@@ -346,7 +361,7 @@ public class Tele extends CommandOpMode {
         // Aim from the turret's own position, not from the robot center.
         Pose aim = Goal;
         double dx = aim.x() - turpose.x();
-        double dy = aim.y() - turpose.y();
+        double dy = aim.y() + turretGoalYShift() - turpose.y();
         // Field-frame bearing from the turret to the goal.
         double theta = Math.atan2(dy, dx);
 

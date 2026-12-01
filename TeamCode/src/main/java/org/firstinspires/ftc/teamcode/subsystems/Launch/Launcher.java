@@ -23,11 +23,11 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 @Config
 public class Launcher {
     // Feedforward. kV = power per RPM at NOMINAL_VOLTAGE. Tune kV FIRST with kP = kI = 0 (see tuning notes).
-    public static double kV =0.00024;
+    public static double kV =0.00032;
     public static double kS = 0.0;
 
     // Feedback on top of the feedforward.
-    public static double kP = 0.002;
+    public static double kP = 0.0098;
     public static double kI = 0.0001;
     public static double kD = 0.0000;
 
@@ -43,13 +43,13 @@ public class Launcher {
     // More than BRAKE_OVER_RPM above target -> BRAKE_POWER. Closer than that the PID handles it
     // (it can lower power to 0, but never reverses).
     public static double BRAKE_OVER_RPM = 170;
-    public static double BRAKE_POWER = -0.1;
+    public static double BRAKE_POWER = -0.;
 
     // Bang-bang: more than BANG_BANG_RPM below target -> full power (fast spin-up and
     // recovery after a shot). Closer than that, feedforward + PID take over.
     // Keep it at or below I_ZONE_RPM so the integral is already working at the hand-off.
     public static boolean BANG_BANG = true;
-    public static double BANG_BANG_RPM = 130;
+    public static double BANG_BANG_RPM = 80 ;
     public static double BANG_BANG_POWER = 1.0;
 
     private final DcMotorEx motor;
