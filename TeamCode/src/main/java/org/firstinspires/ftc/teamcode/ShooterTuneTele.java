@@ -257,7 +257,7 @@ public class ShooterTuneTele extends CommandOpMode {
         return sequential(
                 r.g.setcom(Gate.Mode.OPEN),
                 waitMs(70),
-                instant(() -> feeding = true),
+                instant(() -> { feeding = true; r.l.shootBoost(); }),
                 waitMs(10),
                 is.setIn(1),
                 waitMs(org.firstinspires.ftc.teamcode.subsystems.Tele.LAUNCH_MS),

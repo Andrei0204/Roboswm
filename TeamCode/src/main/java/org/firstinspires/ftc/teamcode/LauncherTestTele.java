@@ -99,7 +99,7 @@ public class LauncherTestTele extends CommandOpMode {
         return sequential(
                 r.g.setcom(Gate.Mode.OPEN),
                 waitMs(70),
-                instant(() -> feeding = true),
+                instant(() -> { feeding = true; r.l.shootBoost(); }),
                 waitMs(Tele.LAUNCH_MS),
                 r.g.setcom(Gate.Mode.CLOSE),
                 instant(() -> feeding = false)

@@ -23,12 +23,12 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 @Config
 public class Launcher {
     // Feedforward. kV = power per RPM at NOMINAL_VOLTAGE. Tune kV FIRST with kP = kI = 0 (see tuning notes).
-    public static double kV =0.00032;
+    public static double kV =0.00036;
     public static double kS = 0.0;
 
     // Feedback on top of the feedforward.
-    public static double kP = 0.0098;
-    public static double kI = 0.0001;
+    public static double kP = 0.02;
+    public static double kI = 0.000;
     public static double kD = 0.0000;
 
     // Integral only accumulates within this many RPM of the target.
@@ -43,14 +43,19 @@ public class Launcher {
     // More than BRAKE_OVER_RPM above target -> BRAKE_POWER. Closer than that the PID handles it
     // (it can lower power to 0, but never reverses).
     public static double BRAKE_OVER_RPM = 170;
-    public static double BRAKE_POWER = -0.;
+    public static double BRAKE_POWER = -0;
 
     // Bang-bang: more than BANG_BANG_RPM below target -> full power (fast spin-up and
     // recovery after a shot). Closer than that, feedforward + PID take over.
     // Keep it at or below I_ZONE_RPM so the integral is already working at the hand-off.
     public static boolean BANG_BANG = true;
-    public static double BANG_BANG_RPM = 80 ;
+    public static double BANG_BANG_RPM = 200;
     public static double BANG_BANG_POWER = 1.0;
+
+    // When a shot starts, run the flywheel at SHOOT_BOOST_POWER for SHOOT_BOOST_MS,
+    // no matter what the PID says (covers the RPM drop as the balls go through).
+    public static long SHOOT_BOOST_MS = 300;
+    public static double SHOOT_BOOST_POWER = 1.0;
 
     private final DcMotorEx motor;
     private final VoltageSensor battery;
@@ -59,6 +64,8 @@ public class Launcher {
     private double integral = 0;
     private double lastError = 0;
     private long lastTime = 0;
+
+    private long boostUntil = 0;
 
     private double voltage = 12;
     private long lastVoltageRead = 0;
@@ -91,8 +98,23 @@ public class Launcher {
         setTargetRPM(0);
     }
 
+    /** Full power for SHOOT_BOOST_MS, starting now. Call when the balls start feeding. */
+    public void shootBoost() {
+        boostUntil = System.nanoTime() + SHOOT_BOOST_MS * 1_000_000L;
+    }
+
+    public boolean isBoosting() {
+        return System.nanoTime() < boostUntil;
+    }
+
     public double getTargetRPM() {
         return target;
+    }
+
+    /** How far the flywheel is below target, in RPM (0 when off or at/above target). */
+    public double getRpmDrop() {
+        if (target == 0) return 0;
+        return Math.max(0, target - getRPM());
     }
 
     public boolean atSpeed() {
@@ -126,7 +148,10 @@ public class Launcher {
         lastError = error;
 
         double power;
-        if (error < -BRAKE_OVER_RPM) {
+        if (isBoosting()) {
+            // Shot in progress: full send for SHOOT_BOOST_MS.
+            power = SHOOT_BOOST_POWER;
+        } else if (error < -BRAKE_OVER_RPM) {
             // Way too fast (e.g. target just dropped a lot): brake.
             power = BRAKE_POWER;
             integral = 0;

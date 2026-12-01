@@ -8,7 +8,7 @@ import com.pedropathing.math.Pose;
 @Config
 public class ShootingCalc {
     public static Pose RED_AUD = new Pose(60, 56);
-    public static Pose RED_REAR = new Pose(58, 77);
+    public static Pose RED_REAR = new Pose(58, 74);
     public static Pose RED_START = new Pose(6.9, 6.9, 0);
     public static Pose RED_START_new = new Pose(36, 63, 0);
     public static Pose BLUE_AUD = new Pose(88, 52);

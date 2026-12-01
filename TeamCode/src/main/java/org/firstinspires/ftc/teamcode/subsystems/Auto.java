@@ -95,6 +95,7 @@ public class Auto extends CommandOpMode {
         turret();
         r.t.tester();
         r.l.tester();
+        r.p.setRpmDrop(r.l.getRpmDrop());
         r.p.tester();
         r.bs.update();
         // Intake is set directly every loop, so shooting can never block or override it.
@@ -114,7 +115,7 @@ public class Auto extends CommandOpMode {
         return sequential(
                 r.g.setcom(Gate.Mode.OPEN),
                 waitMs(70),
-                instant(() -> feeding = true),
+                instant(() -> { feeding = true; r.l.shootBoost(); }),
                 waitMs(20),
                 is.setIn(1),
                 waitMs(Tele.LAUNCH_MS),

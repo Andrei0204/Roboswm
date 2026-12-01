@@ -185,6 +185,7 @@ public class Tele extends CommandOpMode {
         turret();
         r.t.tester();
         r.l.tester();
+        r.p.setRpmDrop(r.l.getRpmDrop());
         r.p.tester();
         r.bs.update();
         rpmLight();
@@ -250,6 +251,7 @@ public class Tele extends CommandOpMode {
         telemetry.addData("actual rpm", "%.0f", r.l.getRPM());
         telemetry.addData("rpm error", "%.0f  atSpeed=%s", flywheelspeed - r.l.getRPM(), r.l.atSpeed());
         telemetry.addData("hood target / actual", "%.3f / %.3f", anglepivot, r.p.getPos());
+        telemetry.addData("hood recoil / rpm drop", "%.3f / %.0f", r.p.getRecoil(), r.l.getRpmDrop());
 
         // ===== OTHER =====
         telemetry.addLine("=== OTHER ===");
@@ -293,7 +295,7 @@ public class Tele extends CommandOpMode {
         return sequential(
                 r.g.setcom(Gate.Mode.OPEN),
                 waitMs(70),
-                instant(() -> feeding = true),
+                instant(() -> { feeding = true; r.l.shootBoost(); }),
                 waitMs(20),
                 is.setIn(1),
                 waitMs(org.firstinspires.ftc.teamcode.subsystems.Tele.LAUNCH_MS),
