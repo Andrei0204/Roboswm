@@ -21,6 +21,7 @@ import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.ivy.behaviors.BlockedBehavior;
 import com.pedropathing.ivy.behaviors.ConflictBehavior;
 import com.pedropathing.math.Pose;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.OpModeStorage;
@@ -35,13 +36,15 @@ import org.firstinspires.ftc.teamcode.util.CommandOpMode;
 import org.firstinspires.ftc.teamcode.util.ShootingCalc;
 import org.firstinspires.ftc.teamcode.util.ShotTable;
 
+import java.util.List;
+
 @Config
 public class Tele extends CommandOpMode {
 
     public static double flywheelspeed = 0, anglepivot = 0.32, anglenorm = 0, anglenou = 1;
     // One trigger press = gate open + continuous feed for this long (same as holding the trigger).
     // Make it long enough to empty a full load; used by ShooterTuneTele too.
-    public static long LAUNCH_MS = 600;
+    public static long LAUNCH_MS = 500;
     Alliance alliance;
     Pose Goal;
 
@@ -70,6 +73,9 @@ public class Tele extends CommandOpMode {
 
     ElapsedTime timp;
 
+
+
+
     public Tele(Alliance alliance) {
         this.alliance = alliance;
 
@@ -77,6 +83,10 @@ public class Tele extends CommandOpMode {
 
     @Override
     public void init() {
+        List<LynxModule> allHubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : allHubs) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+        }
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
         timp = new ElapsedTime();
         Scheduler.reset();
@@ -295,9 +305,11 @@ public class Tele extends CommandOpMode {
         return sequential(
                 r.g.setcom(Gate.Mode.OPEN),
                 waitMs(70),
-                instant(() -> { feeding = true; r.l.shootBoost(); }),
+                instant(() -> { feeding = true; }),
                 waitMs(20),
                 is.setIn(1),
+                waitMs(50),
+
                 waitMs(org.firstinspires.ftc.teamcode.subsystems.Tele.LAUNCH_MS),
                 r.g.setcom(Gate.Mode.CLOSE),
                 instant(() -> feeding = false)
