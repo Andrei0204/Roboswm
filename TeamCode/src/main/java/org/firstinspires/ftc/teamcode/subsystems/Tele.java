@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
+import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
+
 
 import static com.pedropathing.ivy.commands.Commands.*;
 
@@ -39,9 +41,6 @@ import org.firstinspires.ftc.teamcode.util.ShotTable;
 public class Tele extends CommandOpMode {
 
     public static double flywheelspeed = 0, anglepivot = 0.32, anglenorm = 0, anglenou = 1;
-    // One trigger press = gate open + continuous feed for this long (same as holding the trigger).
-    // Make it long enough to empty a full load; used by ShooterTuneTele too.
-    public static long LAUNCH_MS = 600;
     Alliance alliance;
     Pose Goal;
 
@@ -147,7 +146,7 @@ public class Tele extends CommandOpMode {
 
         // Intake runs while right bumper is held (left bumper = reverse) OR while a shot is feeding.
         // Set directly every loop, so shooting can never block or override it.
-        is.set(feeding ? 2 : gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0);
+        is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0);
 
         if (gamepad1.bWasPressed() || gamepad2.bWasPressed()) {
             onGoalSwitched();
@@ -180,7 +179,8 @@ public class Tele extends CommandOpMode {
     void update() {
         r.p.setPos(anglepivot);
         is.updatePid();
-        shootcalc();
+        // RPM + hood are frozen from the press until the last ball is out: every ball, same shot.
+        if (feed == LaunchCommand.Feed.OFF) shootcalc();
         r.l.updateshooting(flywheelspeed);
         turret();
         r.t.tester();
@@ -246,8 +246,14 @@ public class Tele extends CommandOpMode {
         telemetry.addData("distance in", "%.1f  (table %.1f..%.1f)", distance, ShotTable.minDistance(), ShotTable.maxDistance());
         telemetry.addData("TABLE CLAMPED?", clamped ? "YES - outside table, rpm/hood frozen" : "no");
         telemetry.addData("target rpm", "%.0f", flywheelspeed);
-        telemetry.addData("actual rpm", "%.0f", r.l.getRPM());
-        telemetry.addData("rpm error", "%.0f  atSpeed=%s", flywheelspeed - r.l.getRPM(), r.l.atSpeed());
+        telemetry.addData("actual rpm (raw / smooth)", "%.0f / %.0f", r.l.getRPM(), r.l.getSmoothRPM());
+        telemetry.addData("rpm error", "%.0f  ready=%s", r.l.getTargetRPM() - r.l.getSmoothRPM(), r.l.isReady());
+        telemetry.addData("last shot: waited / was at speed / rpm drop", "%d ms / %b / %.0f",
+                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady, LaunchCommand.lastDropRpm);
+        // Plain numbers so FTC Dashboard can graph them (Graph tab).
+        telemetry.addData("g_rpm", r.l.getRPM());
+        telemetry.addData("g_rpm_smooth", r.l.getSmoothRPM());
+        telemetry.addData("g_target", r.l.getTargetRPM());
         telemetry.addData("hood target / actual", "%.3f / %.3f", anglepivot, r.p.getPos());
 
         // ===== OTHER =====
@@ -279,29 +285,15 @@ public class Tele extends CommandOpMode {
      */
 
 
-    /** True while a shot is feeding balls; the intake is turned on from loop() while this is set. */
-    boolean feeding = false;
+    /** Set by LaunchCommand: FEED = push balls, HOLD = stopped between balls, OFF = driver controls the intake. */
+    LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
 
     /**
-     * One press: open the gate and feed continuously for LAUNCH_MS, then close.
-     * A tap now does the same as holding the trigger used to (one long uninterrupted feed).
-     * Only touches the gate; the intake itself is driven from loop(), so it never fights the bumper.
-     * Re-scheduling while it is running is ignored (CANCEL); holding longer just starts another burst.
+     * One press = all balls in one continuous feed (see LaunchCommand). The intake itself is
+     * driven from loop() via feed.
      */
     private Command launch() {
-        return sequential(
-                r.g.setcom(Gate.Mode.OPEN),
-                waitMs(70),
-                instant(() -> feeding = true),
-                waitMs(20),
-                is.setIn(1),
-                waitMs(org.firstinspires.ftc.teamcode.subsystems.Tele.LAUNCH_MS),
-                r.g.setcom(Gate.Mode.CLOSE),
-                instant(() -> feeding = false)
-        )
-                .requiring(r.g)
-                .setPriority(10)
-                .setConflictBehavior(ConflictBehavior.CANCEL);
+        return LaunchCommand.create(r.l, r.g, f -> feed = f);
     }
     /**
      * Sets flywheel RPM + hood from the distance to the goal when useShotTable is on.

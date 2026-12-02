@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
+import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
+
 
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
@@ -70,8 +72,8 @@ public class Auto extends CommandOpMode {
     }
     /** Set by enable() at start(); until then update() only tracks the pose (init_loop). */
     private boolean enabled = false;
-    /** True while a shot is feeding balls; forces the intake to shoot mode (same as Tele). */
-    boolean feeding = false;
+    /** Set by LaunchCommand: FEED = shoot mode, HOLD = stopped between balls, OFF = routine's intake mode. */
+    LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
     /** Intake mode the routine asked for; applied every loop unless a shot is feeding. */
     private double desiredIntake = 0;
 
@@ -90,7 +92,8 @@ public class Auto extends CommandOpMode {
         if (!enabled) return;
 
         r.p.setPos(anglepivot);
-        shootcalc();
+        // RPM + hood are frozen from the press until the last ball is out: every ball, same shot.
+        if (feed == LaunchCommand.Feed.OFF) shootcalc();
         r.l.updateshooting(flywheelspeed);
         turret();
         r.t.tester();
@@ -98,7 +101,7 @@ public class Auto extends CommandOpMode {
         r.p.tester();
         r.bs.update();
         // Intake is set directly every loop, so shooting can never block or override it.
-        is.set(feeding ? 2 : desiredIntake);
+        is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : desiredIntake);
     }
 
     /** Selects the intake mode (0 off, 1 intake, 2 shoot, ...); applied by update() every loop. */
@@ -109,21 +112,9 @@ public class Auto extends CommandOpMode {
         Goal=ShootingCalc.other(alliance,Goal);
     }
 
-    /** Same shooting sequence as Tele: open gate, feed continuously for Tele.LAUNCH_MS, close. */
+    /** Same shooting sequence as Tele: open gate, feed continuously for LaunchCommand.LAUNCH_MS, close. */
     public Command launch() {
-        return sequential(
-                r.g.setcom(Gate.Mode.OPEN),
-                waitMs(70),
-                instant(() -> feeding = true),
-                waitMs(20),
-                is.setIn(1),
-                waitMs(Tele.LAUNCH_MS),
-                r.g.setcom(Gate.Mode.CLOSE),
-                instant(() -> feeding = false)
-        )
-                .requiring(r.g)
-                .setPriority(10)
-                .setConflictBehavior(ConflictBehavior.CANCEL);
+        return LaunchCommand.create(r.l, r.g, f -> feed = f);
     }
     /**
      * Sets the flywheel RPM and hood angle by hand and turns the SpdhotTable lookup OFF,

@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
+import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
+
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.groups.Groups.sequential;
@@ -163,7 +165,7 @@ public class ShooterTuneTele extends CommandOpMode {
         r.bs.update();
 
         // Feeding a shot wins over the bumper; set directly so nothing can block it.
-        is.set(feeding ? 2 : gamepad1.right_bumper ? 1 : 0);
+        is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : gamepad1.right_bumper ? 1 : 0);
     }
 
     @Override
@@ -249,24 +251,12 @@ public class ShooterTuneTele extends CommandOpMode {
 
     // ------------------------------------------------------------------ commands
 
-    /** True while a shot is feeding; update() runs the intake in feed mode while set. */
-    private boolean feeding = false;
+    /** Set by LaunchCommand: FEED = push balls, HOLD = stopped between balls, OFF = bumper. */
+    private LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
 
-    /** One press: gate open + continuous feed for Tele.LAUNCH_MS, then close. Same as Tele.launch(). */
+    /** One press: gate open + continuous feed for LaunchCommand.LAUNCH_MS, then close. Same as Tele.launch(). */
     private Command launch() {
-        return sequential(
-                r.g.setcom(Gate.Mode.OPEN),
-                waitMs(70),
-                instant(() -> feeding = true),
-                waitMs(10),
-                is.setIn(1),
-                waitMs(org.firstinspires.ftc.teamcode.subsystems.Tele.LAUNCH_MS),
-                r.g.setcom(Gate.Mode.CLOSE),
-                instant(() -> feeding = false)
-        )
-                .requiring(r.g)
-                .setPriority(10)
-                .setConflictBehavior(ConflictBehavior.CANCEL);
+        return LaunchCommand.create(r.l, r.g, f -> feed = f);
     }
 
     // ------------------------------------------------------------------ drive / aim
@@ -331,6 +321,8 @@ public class ShooterTuneTele extends CommandOpMode {
         int g = rear ? 1 : 0;
 
         telemetry.addLine("---- AIM / TURRET ----");
+        telemetry.addData("last shot: waited / was at speed / rpm drop", "%d ms / %b / %.0f",
+                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady, LaunchCommand.lastDropRpm);
         telemetry.addData("Goal", "%s %s  (%.1f, %.1f)", alliance, rear ? "REAR" : "AUDIENCE", goal.x(), goal.y());
         telemetry.addData("Distance", "%.1f in", distance);
         telemetry.addData("Turret target", "%.1f deg  (%s)", turretTargetDeg, autoAim ? "AUTO-AIM" : "HOLD 0");

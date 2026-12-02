@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
+import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
+
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
 import static com.pedropathing.ivy.groups.Groups.sequential;
@@ -46,7 +48,7 @@ public class LauncherTestTele extends CommandOpMode {
 
     private RoboModules r;
     private boolean flywheelOn = false;
-    private boolean feeding = false;
+    private LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
 
     @Override
     public void init() {
@@ -65,7 +67,7 @@ public class LauncherTestTele extends CommandOpMode {
         r.p.setPos(HOOD);
         r.p.tester();
 
-        r.is.set(feeding ? 2 : gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0);
+        r.is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0);
         r.is.updatePid(); // runs the transfer velocity PID while feeding
 
         showTelemetry();
@@ -94,19 +96,9 @@ public class LauncherTestTele extends CommandOpMode {
         if (gamepad1.right_trigger > 0.2) Scheduler.schedule(launch());
     }
 
-    /** Gate open + feed for Tele.LAUNCH_MS, then close. Re-scheduling while running is ignored. */
+    /** Gate open + feed for LaunchCommand.LAUNCH_MS, then close. Re-scheduling while running is ignored. */
     private Command launch() {
-        return sequential(
-                r.g.setcom(Gate.Mode.OPEN),
-                waitMs(70),
-                instant(() -> feeding = true),
-                waitMs(Tele.LAUNCH_MS),
-                r.g.setcom(Gate.Mode.CLOSE),
-                instant(() -> feeding = false)
-        )
-                .requiring(r.g)
-                .setPriority(10)
-                .setConflictBehavior(ConflictBehavior.CANCEL);
+        return LaunchCommand.create(r.l, r.g, f -> feed = f);
     }
 
     private void showTelemetry() {

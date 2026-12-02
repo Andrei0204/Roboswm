@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.teamcode.subsystems.Intake.BallSensor;
@@ -29,6 +30,10 @@ public class RoboModules {
 
 
     public RoboModules(HardwareMap hardwareMap){
+        // Bulk reads: all encoders/velocities of a hub come in ONE command instead of one each.
+        // Much faster and steadier loop -> the flywheel control and the "ready" check work better.
+        for (LynxModule hub : hardwareMap.getAll(LynxModule.class))
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
         i=new Intake(hardwareMap);
         t=new Turret(hardwareMap);
         l=new Launcher(hardwareMap);
@@ -36,7 +41,6 @@ public class RoboModules {
         g=new Gate(hardwareMap);
         tr=new Transfer(hardwareMap);
         tav=new Tavalug(hardwareMap);
-        tr=new Transfer(hardwareMap);
         is=new IntakeSystem(i, tr, tav);
         f=new Flower(hardwareMap);
         bs=new BallSensor(hardwareMap);

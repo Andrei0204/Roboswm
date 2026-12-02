@@ -32,6 +32,9 @@ public class BallSensor {
     private boolean full = false;
     private double cm = 999, hue = 0;
     private boolean present = false, pollen = false;
+    /** I2C reads are slow (several ms each); read at most this often so the loop stays fast. */
+    public static long READ_EVERY_MS = 50;
+    private long lastRead = 0;
 
     public BallSensor(HardwareMap hardwareMap) {
         sensor = hardwareMap.get(NormalizedColorSensor.class, NAME);
@@ -40,6 +43,9 @@ public class BallSensor {
 
     /** Call once per loop. */
     public void update() {
+        long t = System.currentTimeMillis();
+        if (t - lastRead < READ_EVERY_MS) return;
+        lastRead = t;
         sensor.setGain(GAIN);
         NormalizedRGBA c = sensor.getNormalizedColors();
         cm = sensor instanceof DistanceSensor ? ((DistanceSensor) sensor).getDistance(DistanceUnit.CM) : 999;
