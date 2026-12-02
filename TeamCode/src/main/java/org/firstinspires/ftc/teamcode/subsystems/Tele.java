@@ -56,6 +56,17 @@ public class Tele extends CommandOpMode {
     public static double FAR_Y = 72;
     /** When true the goal switches by itself as the robot crosses FAR_Y (B still toggles, until the next crossing). */
     public static boolean AUTO_SIDE = true;
+    /**
+     * Old rule: when the robot is past the goal's y, always use the shortest table shot.
+     * It ignores the real distance (on RED it covered y 56..76), so it is OFF by default.
+     */
+    public static boolean FAR_SIDE_MIN_SHOT = false;
+    /**
+     * Driver trims, added to every ShotTable shot (gamepad 2 dpad). Kept until the robot restarts.
+     * When a trim makes the shots go in, save the point (gamepad 2 X) and put it in ShotTable.
+     */
+    public static double RPM_TRIM = 0, HOOD_TRIM = 0;
+    public static double RPM_TRIM_STEP = 20, HOOD_TRIM_STEP = 0.003;
 
     /**
      * Fixed shot used while gamepad2.a manual mode is on.
@@ -133,8 +144,11 @@ public class Tele extends CommandOpMode {
 
             follower.setPose(alliance == Alliance.RED ? ShootingCalc.RED_START_new : ShootingCalc.BLUE_START_new);
         }
-        if (gamepad1.right_trigger > 0.2)
+        // One shot per press: the trigger must be released before the next one.
+        boolean trigger = gamepad1.right_trigger > 0.2;
+        if (trigger && !lastTrigger)
             Scheduler.schedule(launch());
+        lastTrigger = trigger;
 
         // D-pad up toggles the flower between DOWN and UP.
         // Edge detection: toggles once per press, not every loop while held.
@@ -146,13 +160,30 @@ public class Tele extends CommandOpMode {
 
         // Intake runs while right bumper is held (left bumper = reverse) OR while a shot is feeding.
         // Set directly every loop, so shooting can never block or override it.
-        is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0);
+        is.set(LaunchCommand.intakeState(feed, gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0));
 
-        if (gamepad1.bWasPressed() || gamepad2.bWasPressed()) {
+        // ---- Gamepad 2: shot trims + saving good table points ----
+        if (gamepad2.dpadUpWasPressed()) RPM_TRIM += RPM_TRIM_STEP;
+        if (gamepad2.dpadDownWasPressed()) RPM_TRIM -= RPM_TRIM_STEP;
+        if (gamepad2.dpadRightWasPressed()) HOOD_TRIM += HOOD_TRIM_STEP;
+        if (gamepad2.dpadLeftWasPressed()) HOOD_TRIM -= HOOD_TRIM_STEP;
+        if (gamepad2.aWasPressed()) { RPM_TRIM = 0; HOOD_TRIM = 0; }
+        if (gamepad2.xWasPressed()) {
+            savedPoints.add(0, String.format("add(%.1f, %.0f, %.3f);", distance, flywheelspeed, anglepivot));
+            while (savedPoints.size() > 8) savedPoints.remove(savedPoints.size() - 1);
+        }
+
+        // The goal never changes in the middle of a shot.
+        if ((gamepad1.bWasPressed() || gamepad2.bWasPressed()) && feed == LaunchCommand.Feed.OFF) {
             onGoalSwitched();
             Goal = ShootingCalc.other(alliance, Goal);
         }
     }
+
+    boolean lastTrigger = false;
+    final java.util.List<String> savedPoints = new java.util.ArrayList<>();
+    long lastLoopNs = 0;
+    double loopMs = 0;
 
     // ---- DIAG state ----
     boolean hasPrevCmd = false, switchPending = false;
@@ -191,12 +222,21 @@ public class Tele extends CommandOpMode {
     }
 
     void telemetry() {
+        long nowNs = System.nanoTime();
+        loopMs = lastLoopNs == 0 ? 0 : (nowNs - lastLoopNs) / 1e6;
+        lastLoopNs = nowNs;
         double cmdDeg = Math.toDegrees(anglenorm);
         double turDeg = r.t.getRawAngleDegrees();
         double turErr = cmdDeg - turDeg;
         double bearingDeg = Math.toDegrees(anglenou);
         double headingDeg = robopose == null ? Double.NaN : Math.toDegrees(robopose.heading());
         boolean clamped = distance < ShotTable.minDistance() || distance > ShotTable.maxDistance();
+
+        // ===== DRIVER TRIM (gamepad 2) =====
+        telemetry.addLine("=== TRIM (gp2: dpad up/down rpm, right/left hood, A reset, X save) ===");
+        telemetry.addData("trim rpm / hood", "%+.0f / %+.3f", RPM_TRIM, HOOD_TRIM);
+        telemetry.addData("shot now", "%.1f in -> %.0f rpm, hood %.3f", distance, flywheelspeed, anglepivot);
+        for (int i = 0; i < savedPoints.size(); i++) telemetry.addData("saved " + (i + 1), savedPoints.get(i));
 
         // ===== TRANSFER =====
         telemetry.addLine("=== TRANSFER ===");
@@ -248,8 +288,14 @@ public class Tele extends CommandOpMode {
         telemetry.addData("target rpm", "%.0f", flywheelspeed);
         telemetry.addData("actual rpm (raw / smooth)", "%.0f / %.0f", r.l.getRPM(), r.l.getSmoothRPM());
         telemetry.addData("rpm error", "%.0f  ready=%s", r.l.getTargetRPM() - r.l.getSmoothRPM(), r.l.isReady());
-        telemetry.addData("last shot: waited / was at speed / rpm drop", "%d ms / %b / %.0f",
-                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady, LaunchCommand.lastDropRpm);
+        telemetry.addData("ripple / power / battery", "%.0f rpm / %.2f / %.2f V",
+                r.l.getRipple(), r.l.getPower(), r.l.getVoltage());
+        telemetry.addData("last shot: waited / at speed", "%d ms / %b",
+                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady);
+        telemetry.addData("last shot: balls / end", "%d / %s", LaunchCommand.lastBalls, LaunchCommand.lastEnd);
+        telemetry.addData("last shot: rpm err per ball", LaunchCommand.lastBallErr);
+        telemetry.addData("last shot: recover ms", LaunchCommand.lastRecoverMs);
+        telemetry.addData("loop ms", "%.1f", loopMs);
         // Plain numbers so FTC Dashboard can graph them (Graph tab).
         telemetry.addData("g_rpm", r.l.getRPM());
         telemetry.addData("g_rpm_smooth", r.l.getSmoothRPM());
@@ -303,10 +349,11 @@ public class Tele extends CommandOpMode {
         distance = Math.hypot(aim.x() - turpose.x(), aim.y() - turpose.y());
         // Robot past the goal's y (y > goal y on audience, y < goal y on rear): use the smallest shot in the table.
         boolean aud = goalName().equals("AUDIENCE");
-        boolean farSide = aud ? robopose.y() > Goal.y() : robopose.y() < Goal.y();
+        boolean farSide = FAR_SIDE_MIN_SHOT && (aud ? robopose.y() > Goal.y() : robopose.y() < Goal.y());
         ShotTable.Shot shot = farSide ? ShotTable.get(ShotTable.minDistance()) : ShotTable.get(Math.abs(distance));
-        flywheelspeed = shot.rpm;
-        anglepivot = shot.hood;
+        flywheelspeed = shot.rpm + RPM_TRIM;
+        anglepivot = Math.max(org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot.MIN,
+                Math.min(org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot.MAX, shot.hood + HOOD_TRIM));
     }
 
     Pose getTurretPose(Pose robot) {
@@ -365,6 +412,7 @@ public class Tele extends CommandOpMode {
     /** Switches the goal when the robot crosses FAR_Y (audience side y < FAR_Y, rear side y > FAR_Y). B can still override in between. */
     void autoSwitchGoal() {
         if (!AUTO_SIDE || robopose == null || Goal == null) return;
+        if (feed != LaunchCommand.Feed.OFF) return; // never in the middle of a shot
         boolean audSide = robopose.y() < FAR_Y;
         if (lastAudSide != null && audSide != lastAudSide
                 && audSide != goalName().equals("AUDIENCE")) {

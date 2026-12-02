@@ -20,6 +20,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import org.firstinspires.ftc.teamcode.subsystems.Intake.IntakeSystem;
 import org.firstinspires.ftc.teamcode.subsystems.Launch.Gate;
+import org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot;
 import org.firstinspires.ftc.teamcode.subsystems.RoboModules;
 import org.firstinspires.ftc.teamcode.subsystems.Tele;
 import org.firstinspires.ftc.teamcode.util.Alliance;
@@ -61,11 +62,11 @@ import org.firstinspires.ftc.teamcode.util.ShotTable;
 public class ShooterTuneTele extends CommandOpMode {
 
     // Same limits Pivot.set() enforces.
-    private static final double HOOD_MIN = 0.43, HOOD_MAX = 0.62          ;
+    private static final double HOOD_MIN = Pivot.MIN, HOOD_MAX = Pivot.MAX;
     private static final double RPM_MAX = 6000;
 
     private static final double RPM_FINE = 10, RPM_COARSE = 50;
-    private static final double HOOD_FINE = 0.005, HOOD_COARSE = 0.001;
+    private static final double HOOD_FINE = 0.002, HOOD_COARSE = 0.01;
 
     private Alliance alliance = Alliance.BLUE;
     private Pose goal;
@@ -165,7 +166,9 @@ public class ShooterTuneTele extends CommandOpMode {
        // r.bs.update();
 
         // Feeding a shot wins over the bumper; set directly so nothing can block it.
-        is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : gamepad1.right_bumper ? 1 : 0);
+        is.set(LaunchCommand.intakeState(feed, gamepad1.right_bumper ? 1 : 0));
+        // The transfer runs on its velocity PID while shooting: it gets no power without this.
+        is.updatePid();
     }
 
     @Override
@@ -204,10 +207,12 @@ public class ShooterTuneTele extends CommandOpMode {
             follower.setPose(alliance == Alliance.RED ? ShootingCalc.RED_START : ShootingCalc.BLUE_START);
         }
 
-        if (gamepad1.right_trigger > 0.2) {
-            if (!shotTaken || sinceShot.seconds() > 1.0) recordShot();
+        boolean trigger = gamepad1.right_trigger > 0.2;
+        if (trigger && !lastTrigger && feed == LaunchCommand.Feed.OFF) {
+            recordShot();
             Scheduler.schedule(launch());
         }
+        lastTrigger = trigger;
     }
 
     private void handleAimInput() {
@@ -230,7 +235,7 @@ public class ShooterTuneTele extends CommandOpMode {
         shotTaken = true;
         shotDistance = distance;
         shotRpmTarget = targetRpm;
-        shotRpmActual = r.l.getRPM();
+        shotRpmActual = r.l.getSmoothRPM();
         shotHood = hood;
         minRpmAfterShot = shotRpmActual;
         recoveryMs = -1;
@@ -258,6 +263,8 @@ public class ShooterTuneTele extends CommandOpMode {
     private Command launch() {
         return LaunchCommand.create(r.l, r.g, f -> feed = f);
     }
+
+    private boolean lastTrigger = false;
 
     // ------------------------------------------------------------------ drive / aim
 
@@ -321,8 +328,10 @@ public class ShooterTuneTele extends CommandOpMode {
         int g = rear ? 1 : 0;
 
         telemetry.addLine("---- AIM / TURRET ----");
-        telemetry.addData("last shot: waited / was at speed / rpm drop", "%d ms / %b / %.0f",
-                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady, LaunchCommand.lastDropRpm);
+        telemetry.addData("last shot: waited / at speed", "%d ms / %b",
+                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady);
+        telemetry.addData("last shot: balls / end", "%d / %s", LaunchCommand.lastBalls, LaunchCommand.lastEnd);
+        telemetry.addData("last shot: rpm err per ball", LaunchCommand.lastBallErr);
         telemetry.addData("Goal", "%s %s  (%.1f, %.1f)", alliance, rear ? "REAR" : "AUDIENCE", goal.x(), goal.y());
         telemetry.addData("Distance", "%.1f in", distance);
         telemetry.addData("Turret target", "%.1f deg  (%s)", turretTargetDeg, autoAim ? "AUTO-AIM" : "HOLD 0");
@@ -339,8 +348,9 @@ public class ShooterTuneTele extends CommandOpMode {
                 robotPose.x(), robotPose.y(), Math.toDegrees(robotPose.heading()));
 
         telemetry.addLine("---- SHOOTER ----");
-        telemetry.addData("RPM", "%.0f / %.0f  (err %+.0f)  %s", rpm, targetRpm, rpm - r.l.getTargetRPM(),
-                r.l.atSpeed() ? "AT SPEED" : "spinning");
+        telemetry.addData("RPM avg / target", "%.0f / %.0f  (err %+.0f)  %s", r.l.getSmoothRPM(), targetRpm,
+                r.l.getSmoothRPM() - r.l.getTargetRPM(), r.l.atSpeed() ? "AT SPEED" : "spinning");
+        telemetry.addData("ripple", "%.0f rpm", r.l.getRipple());
         telemetry.addData("target",  r.l.getTargetRPM());
         telemetry.addData("Real rpm",  r.l.getRPM());
         telemetry.addData("Flywheel", flywheelOn ? "ON" : "OFF");

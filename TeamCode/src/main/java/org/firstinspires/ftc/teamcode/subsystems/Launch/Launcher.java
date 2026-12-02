@@ -11,41 +11,62 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 /**
- * Flywheel (690 g). Call update() (tester()) once per loop.
+ * Flywheel (690 g). Call tester() once per loop.
  *
- * Control, in order:
- *  - more than BANG_BANG_RPM below target -> full power (spin-up, recovery after a volley)
- *  - more than BRAKE_OVER_RPM above target -> small brake (target dropped a lot)
- *  - otherwise: feedforward (kS + kV * target) + P + I, scaled by 12 V / battery,
- *    so the same command gives the same speed on a full or a tired battery.
+ * MEASUREMENT
+ *  - rawRpm: hub velocity. The hub measures it itself, so it has no timing error from our loop,
+ *    but it comes in ~21 RPM steps. Used for control and for spotting a ball (sudden drop).
+ *  - avgRpm: mean of rawRpm over AVG_WINDOW_MS. The steps average out, so this is the
+ *    precise speed. Used for "ready".
+ *    (The old code divided encoder ticks by our own loop time; 1 ms of loop jitter was already
+ *    ~24 RPM of error, as big as the ready tolerance.)
  *
- * Measurement: the hub reports velocity in ~21 RPM steps for this motor, so the RPM used to
- * decide "ready to shoot" is measured from encoder ticks over SMOOTH_WINDOW_MS (~5 RPM steps).
+ * CONTROL (all power terms scaled by NOMINAL_VOLTAGE / battery, so a fresh or tired
+ * battery gives the same speed):
+ *  - more than BANG_BANG_RPM below target -> full power (spin-up, recovery after a ball)
+ *  - more than BRAKE_OVER_RPM above target -> BRAKE_POWER
+ *  - otherwise power = kS + kV*target + kP*error + kI*integral
+ *    kI removes the steady error that friction / a warm motor leave (the old code had kI = 0).
  *
- * isReady(): the smooth RPM has been within READY_TOL_RPM of the target for READY_HOLD_MS.
- * Tracked all the time, so if the wheel is already steady when the driver presses,
- * the shot goes out instantly.
+ * READY: avgRpm within READY_TOL_RPM of the target, without a break, for READY_HOLD_MS.
  */
 @Config
 public class Launcher {
-    // Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm.
-    public static double kV = 0.00034;
-    public static double kS = 0.0;
-    // Feedback.
-    public static double kP = 0.008;
-    public static double kI = 0.0000;          // closes the steady error in ~1 s
-    public static double I_ZONE_RPM = 200;    // integral only builds this close to target
-    public static double I_MAX_POWER = 0.3;   // most the integral may add/remove
+    // ---- Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm (calibration step 1) ----
+    // Best line through the measured points (2180 rpm 0.790, 2376 rpm 0.891, 2636 rpm 0.978).
+    // kS is negative only because this line is fitted to 2100..2700 rpm; it is never used below that.
+    public static double kV = 0.000408;
+    public static double kS = -0.092;
+    // ---- Feedback (calibration step 2) ----
+    // 0.001..0.004 all held steady on the robot (no oscillation); the highest one recovers
+    // fastest after a ball. With it the steady error is ~4 rpm, so no integral is needed.
+    public static double kP = 0.004;
+    public static double kI = 0.0;
+    /** The integral only grows this close to the target (not during spin-up / recovery). */
+    public static double I_ZONE_RPM = 60;
+    /** The most power the integral may add or remove. */
+    public static double I_MAX_POWER = 0.1;
 
-    public static double BANG_BANG_RPM = 50;
-    public static double BRAKE_OVER_RPM = 170;
+    public static double BANG_BANG_RPM = 100;
+    public static double BRAKE_OVER_RPM = 250;
     public static double BRAKE_POWER = -0.1;
 
     public static double NOMINAL_VOLTAGE = 12;
+    /**
+     * Most voltage the motor ever gets (power capped at MAX_VOLTS / battery). Full power after a
+     * ball is then the same on a 13 V and a 12 V battery, so the balls after the first leave the
+     * same way on any charge. 0 = no cap (full battery voltage).
+     */
+    public static double MAX_VOLTS = 12.0;
+    /** Battery read this often; filtered so one sag under load does not jerk the power. */
+    public static long VOLTAGE_READ_MS = 100;
+    public static double VOLTAGE_FILTER = 0.3;
 
-    public static double READY_TOL_RPM = 20;
-    public static long READY_HOLD_MS = 100;
-    public static long SMOOTH_WINDOW_MS = 100;
+    // ---- Ready (calibration step 2) ----
+    // Measured at steady speed: average within ~5 rpm, hub steps 21 rpm. 15 is tight but safe.
+    public static double READY_TOL_RPM = 15;
+    public static long READY_HOLD_MS = 120;
+    public static long AVG_WINDOW_MS = 100;
 
     private static final double TICKS_PER_REV = 28;
     private static final double GEAR = 0.5; // wheel rev per motor rev
@@ -54,19 +75,24 @@ public class Launcher {
     private final VoltageSensor battery;
 
     private double target = 0;
-    private double rpm = 0;        // hub velocity (fast, coarse) - used for control
-    private double smoothRpm = 0;  // ticks over a window (slower, fine) - used for "ready"
+    private double rawRpm = 0;
+    private double avgRpm = 0;
+    private double ripple = 0;      // max - min of rawRpm over the window (noise / oscillation)
     private double integral = 0;
+    private double lastPower = 0;
+    private double lastMaxPower = 1;
     private long lastTime = 0;
     private long readySince = -1;
+    private boolean readyNow = false;
 
-    private static final int BUF = 64;
+    private static final int BUF = 128;
     private final long[] bufT = new long[BUF];
-    private final int[] bufPos = new int[BUF];
+    private final double[] bufRpm = new double[BUF];
     private int bufHead = 0, bufCount = 0;
 
-    private double voltage = 12;
+    private double voltage = NOMINAL_VOLTAGE;
     private long lastVoltageRead = 0;
+    private boolean voltageValid = false;
 
     public Launcher(HardwareMap hardwareMap) {
         motor = hardwareMap.get(DcMotorEx.class, "launcherp");
@@ -82,7 +108,9 @@ public class Launcher {
     // ------------------------------------------------------------------ API
 
     public void setTargetRPM(double rpm) {
-        if (!Double.isNaN(rpm)) target = rpm;
+        if (Double.isNaN(rpm)) return;
+        if (Math.abs(rpm - target) > I_ZONE_RPM) integral = 0; // new speed: old correction no longer fits
+        target = rpm;
     }
 
     public void updateshooting(double rpm) {
@@ -97,25 +125,69 @@ public class Launcher {
         return target;
     }
 
-    /** Hub velocity in RPM (refreshed by update()). */
+    /** Hub velocity in RPM (fast, ~21 RPM steps). */
     public double getRPM() {
-        return rpm;
+        return rawRpm;
     }
 
-    /** RPM over the last SMOOTH_WINDOW_MS (refreshed by update()). */
+    /** Mean RPM over AVG_WINDOW_MS (precise, ~50 ms behind). */
     public double getSmoothRPM() {
-        return smoothRpm;
+        return avgRpm;
+    }
+
+    /** max - min of the hub RPM over AVG_WINDOW_MS. Big = the speed is oscillating. */
+    public double getRipple() {
+        return ripple;
+    }
+
+    public double getPower() {
+        return lastPower;
+    }
+
+    /** Filtered battery voltage used for compensation. */
+    public double getVoltage() {
+        return voltage;
+    }
+
+    /** Power the integral adds right now. */
+    public double getIntegralPower() {
+        return kI * integral;
     }
 
     /** Steady at the target: safe to shoot. */
     public boolean isReady() {
-        return target != 0 && readySince >= 0
-                && (System.nanoTime() - readySince) / 1_000_000L >= READY_HOLD_MS;
+        return readyNow;
+    }
+
+    /**
+     * Ready, and the steady stretch started after tNanos. Used after a ball goes through:
+     * the average lags, so plain isReady() can still be true from before the ball.
+     */
+    public boolean isReadySince(long tNanos) {
+        if (!readyNow) return false;
+        if (readySince >= tNanos) return true;
+        // The average never left the tolerance (small dip): ready once the whole window
+        // plus the hold time comes from after tNanos.
+        return System.nanoTime() - tNanos >= (AVG_WINDOW_MS + READY_HOLD_MS) * 1_000_000L;
     }
 
     /** Same as isReady(), kept for the test OpModes. */
     public boolean atSpeed() {
         return isReady();
+    }
+
+    /** Power being used right now, converted to what it would be on a NOMINAL_VOLTAGE battery. */
+    public double getPowerAtNominal() {
+        return lastPower * voltage / NOMINAL_VOLTAGE;
+    }
+
+    /**
+     * kV that would hold the current speed with no feedback, from the power used right now.
+     * Only meaningful when the speed is steady and the power is not maxed out. NaN otherwise.
+     */
+    public double suggestKV() {
+        if (avgRpm < 300 || lastPower <= 0 || lastPower >= lastMaxPower - 0.001 || ripple > 60) return Double.NaN;
+        return (getPowerAtNominal() - kS) / avgRpm;
     }
 
     public Command periodic() {
@@ -132,69 +204,85 @@ public class Launcher {
         long now = System.nanoTime();
         measure(now);
 
-        if (target != 0 && Math.abs(target - smoothRpm) <= READY_TOL_RPM) {
+        boolean inTol = target != 0 && Math.abs(target - avgRpm) <= READY_TOL_RPM;
+        if (inTol) {
             if (readySince < 0) readySince = now;
         } else {
             readySince = -1;
         }
+        readyNow = inTol && (now - readySince) / 1_000_000L >= READY_HOLD_MS;
 
         if (target == 0) {
-            motor.setPower(0);
+            setPower(0);
             integral = 0;
             lastTime = 0;
             return;
         }
 
-        double dt = lastTime == 0 ? 0.02 : Math.min((now - lastTime) / 1e9, 0.1);
+        double dt = lastTime == 0 ? 0 : Math.min((now - lastTime) / 1e9, 0.1);
         lastTime = now;
-        double error = target - rpm;
+        double error = target - rawRpm;
+        double volts = readVoltage();
+        double comp = NOMINAL_VOLTAGE / volts;
+        double maxPower = MAX_VOLTS > 0 ? Math.min(1.0, MAX_VOLTS / volts) : 1.0;
+        lastMaxPower = maxPower;
 
         double power;
         if (error > BANG_BANG_RPM) {
-            power = 1.0;
+            power = maxPower;                 // integral kept as it is (not grown, not dropped)
         } else if (error < -BRAKE_OVER_RPM) {
             power = BRAKE_POWER;
-            integral = 0;
         } else {
-            if (Math.abs(error) < I_ZONE_RPM && kI > 0) {
+            if (kI > 0 && Math.abs(error) < I_ZONE_RPM) {
                 double max = I_MAX_POWER / kI;
                 integral = clamp(integral + error * dt, -max, max);
             }
-            double ff = kS + kV * target;
-            power = (ff + kP * error + kI * integral) * NOMINAL_VOLTAGE / readVoltage();
+            power = (kS + kV * target + kP * error + kI * integral) * comp;
             power = Math.max(0, power);
         }
-        motor.setPower(clamp(power, -1, 1));
+        setPower(clamp(power, -1, maxPower));
+    }
+
+    private void setPower(double p) {
+        lastPower = p;
+        motor.setPower(p);
     }
 
     private void measure(long now) {
-        rpm = motor.getVelocity() / TICKS_PER_REV * 60.0 * GEAR;
+        rawRpm = motor.getVelocity() / TICKS_PER_REV * 60.0 * GEAR;
 
-        int pos = motor.getCurrentPosition();
         bufT[bufHead] = now;
-        bufPos[bufHead] = pos;
+        bufRpm[bufHead] = rawRpm;
         bufHead = (bufHead + 1) % BUF;
         if (bufCount < BUF) bufCount++;
 
-        long windowNs = SMOOTH_WINDOW_MS * 1_000_000L;
-        int newest = (bufHead - 1 + BUF) % BUF;
-        int idx = newest;
-        for (int i = 1; i < bufCount; i++) {
-            idx = (newest - i + BUF) % BUF;
-            if (now - bufT[idx] >= windowNs) break;
+        long windowNs = AVG_WINDOW_MS * 1_000_000L;
+        double sum = 0, min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
+        int n = 0;
+        for (int i = 0; i < bufCount; i++) {
+            int idx = (bufHead - 1 - i + BUF) % BUF;
+            if (i > 0 && now - bufT[idx] > windowNs) break;
+            double v = bufRpm[idx];
+            sum += v;
+            min = Math.min(min, v);
+            max = Math.max(max, v);
+            n++;
         }
-        double dt = (now - bufT[idx]) / 1e9;
-        smoothRpm = dt > 0.01 ? (pos - bufPos[idx]) / dt / TICKS_PER_REV * 60.0 * GEAR : rpm;
+        avgRpm = sum / n;
+        ripple = max - min;
     }
 
-    /** Battery voltage, re-read at most every 250 ms. */
+    /** Battery voltage, filtered. */
     private double readVoltage() {
         if (battery == null) return NOMINAL_VOLTAGE;
         long now = System.nanoTime();
-        if (now - lastVoltageRead > 250_000_000L) {
-            double v = battery.getVoltage();
-            if (v > 6) voltage = v;
+        if (!voltageValid || now - lastVoltageRead > VOLTAGE_READ_MS * 1_000_000L) {
             lastVoltageRead = now;
+            double v = battery.getVoltage();
+            if (v > 7) {
+                voltage = voltageValid ? voltage + VOLTAGE_FILTER * (v - voltage) : v;
+                voltageValid = true;
+            }
         }
         return voltage;
     }

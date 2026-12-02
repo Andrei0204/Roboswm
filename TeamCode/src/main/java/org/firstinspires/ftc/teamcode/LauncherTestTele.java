@@ -1,54 +1,56 @@
 package org.firstinspires.ftc.teamcode;
 
-import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
-
-import static com.pedropathing.ivy.commands.Commands.instant;
-import static com.pedropathing.ivy.commands.Commands.waitMs;
-import static com.pedropathing.ivy.groups.Groups.sequential;
-
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
-import com.pedropathing.ivy.behaviors.ConflictBehavior;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-import org.firstinspires.ftc.teamcode.subsystems.Launch.Gate;
+import org.firstinspires.ftc.teamcode.subsystems.Intake.Transfer;
+import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
+import org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot;
 import org.firstinspires.ftc.teamcode.subsystems.RoboModules;
-import org.firstinspires.ftc.teamcode.subsystems.Tele;
 import org.firstinspires.ftc.teamcode.util.CommandOpMode;
 
 /**
- * Launcher test: set any flywheel speed by hand and shoot. The robot does not drive.
- *
- * Set the speed from the gamepad, or type it into FTC Dashboard (LauncherTestTele > TARGET_RPM).
+ * Shooter calibration bench. The robot does not drive and the turret is not powered.
+ * All Launcher / LaunchCommand / Transfer constants can be changed live in FTC Dashboard.
  *
  * GAMEPAD 1
+ *   X ................ flywheel on / off
  *   Dpad up/down ..... RPM  +/- 100
  *   Dpad right/left .. RPM  +/- 10
- *   X ................ flywheel on / off
  *   Y / A ............ hood + / -
  *   Right bumper ..... hold = intake
  *   Left bumper ...... hold = reverse intake
- *   Right trigger .... shoot (gate open + feed)
+ *   B ................ hold = transfer on its shooting PID, gate CLOSED (NO BALLS loaded!)
+ *   Right trigger .... shoot (one press = one LaunchCommand)
+ *
+ * Dashboard Graph: rpm_raw, rpm_avg, rpm_target, power_x1000, transfer_vel, transfer_target.
  */
 @Config
 @TeleOp(name = "LauncherTestTele", group = "Test")
 public class LauncherTestTele extends CommandOpMode {
 
     public static double TARGET_RPM = 2400;
-    public static double HOOD = 0.55;
+    public static double HOOD = 0.5;
 
-    private static final double RPM_MAX = 6000;
-    private static final double RPM_BIG_STEP = 100, RPM_SMALL_STEP = 10;
-    // Same limits Pivot.set() enforces.
-    private static final double HOOD_MIN = 0.43, HOOD_MAX = 0.62;
+    private static final double RPM_MAX = 2900;
     private static final double HOOD_STEP = 0.005;
 
     private RoboModules r;
     private boolean flywheelOn = false;
+    private boolean lastTrigger = false;
     private LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
+    private long lastLoopNs = 0;
+
+    // ---- Per-feed log: what the transfer / intake did during each push of the last shot ----
+    private LaunchCommand.Feed prevFeed = LaunchCommand.Feed.OFF;
+    private final java.util.List<String> feedLog = new java.util.ArrayList<>();
+    private long segStartNs = 0;
+    private int segN = 0;
+    private double segVelSum, segVelMin, segVelMax, segPowSum, segTrAmpSum, segInAmpSum;
 
     @Override
     public void init() {
@@ -67,9 +69,12 @@ public class LauncherTestTele extends CommandOpMode {
         r.p.setPos(HOOD);
         r.p.tester();
 
-        r.is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0);
-        r.is.updatePid(); // runs the transfer velocity PID while feeding
+        boolean transferTest = gamepad1.b && feed == LaunchCommand.Feed.OFF;
+        r.is.set(transferTest ? 2
+                : LaunchCommand.intakeState(feed, gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0));
+        r.is.updatePid();
 
+        logFeed();
         showTelemetry();
     }
 
@@ -81,35 +86,102 @@ public class LauncherTestTele extends CommandOpMode {
     }
 
     private void handleInput() {
-        if (gamepad1.dpadUpWasPressed()) TARGET_RPM += RPM_BIG_STEP;
-        if (gamepad1.dpadDownWasPressed()) TARGET_RPM -= RPM_BIG_STEP;
-        if (gamepad1.dpadRightWasPressed()) TARGET_RPM += RPM_SMALL_STEP;
-        if (gamepad1.dpadLeftWasPressed()) TARGET_RPM -= RPM_SMALL_STEP;
+        if (gamepad1.dpadUpWasPressed()) TARGET_RPM += 100;
+        if (gamepad1.dpadDownWasPressed()) TARGET_RPM -= 100;
+        if (gamepad1.dpadRightWasPressed()) TARGET_RPM += 10;
+        if (gamepad1.dpadLeftWasPressed()) TARGET_RPM -= 10;
         if (gamepad1.yWasPressed()) HOOD += HOOD_STEP;
         if (gamepad1.aWasPressed()) HOOD -= HOOD_STEP;
 
-        // Also clamps values typed into the dashboard.
         TARGET_RPM = clamp(TARGET_RPM, 0, RPM_MAX);
-        HOOD = clamp(HOOD, HOOD_MIN, HOOD_MAX);
+        HOOD = clamp(HOOD, Pivot.MIN, Pivot.MAX);
 
         if (gamepad1.xWasPressed()) flywheelOn = !flywheelOn;
-        if (gamepad1.right_trigger > 0.2) Scheduler.schedule(launch());
+
+        boolean trigger = gamepad1.right_trigger > 0.2;
+        if (trigger && !lastTrigger) Scheduler.schedule(launch());
+        lastTrigger = trigger;
     }
 
-    /** Gate open + feed for LaunchCommand.LAUNCH_MS, then close. Re-scheduling while running is ignored. */
+    /**
+     * Collects, for every FEED stretch of a shot, the transfer speed / power and the current of
+     * the transfer and intake motors. Shows where the balls stop: a motor that spins fast with
+     * low current turns in the air (ball not touching), one that is slow with high current is
+     * pushing against something.
+     */
+    private void logFeed() {
+        long now = System.nanoTime();
+        if (prevFeed == LaunchCommand.Feed.OFF && feed != LaunchCommand.Feed.OFF) feedLog.clear(); // new shot
+        if (feed == LaunchCommand.Feed.FEED) {
+            if (prevFeed != LaunchCommand.Feed.FEED) {
+                segStartNs = now;
+                segN = 0;
+                segVelSum = segPowSum = segTrAmpSum = segInAmpSum = 0;
+                segVelMin = Double.MAX_VALUE;
+                segVelMax = -Double.MAX_VALUE;
+            }
+            double v = r.tr.getVelocity();
+            segVelSum += v;
+            segVelMin = Math.min(segVelMin, v);
+            segVelMax = Math.max(segVelMax, v);
+            segPowSum += r.tr.getPower();
+            segTrAmpSum += r.tr.getCurrentA();
+            segInAmpSum += r.i.getCurrentA();
+            segN++;
+        } else if (prevFeed == LaunchCommand.Feed.FEED && segN > 0) {
+            feedLog.add(String.format("%dms vel avg %.0f (min %.0f max %.0f) pow %.2f | transfer %.1fA intake %.1fA",
+                    (now - segStartNs) / 1_000_000L, segVelSum / segN, segVelMin, segVelMax,
+                    segPowSum / segN, segTrAmpSum / segN, segInAmpSum / segN));
+        }
+        prevFeed = feed;
+    }
+
     private Command launch() {
         return LaunchCommand.create(r.l, r.g, f -> feed = f);
     }
 
     private void showTelemetry() {
-        double rpm = r.l.getRPM();
-        telemetry.addData("Flywheel", flywheelOn ? "ON" : "OFF (press X)");
-        telemetry.addData("Set RPM", "%.0f", TARGET_RPM);
-        // Plain numbers so the dashboard can graph them.
-        telemetry.addData("targetRPM", r.l.getTargetRPM());
-        telemetry.addData("actualRPM", rpm);
-        telemetry.addData("Status", !flywheelOn ? "-" : r.l.atSpeed() ? "AT SPEED" : "spinning");
-        telemetry.addData("Hood", "%.3f", HOOD);
+        long now = System.nanoTime();
+        double loopMs = lastLoopNs == 0 ? 0 : (now - lastLoopNs) / 1e6;
+        lastLoopNs = now;
+
+        double kvSug = r.l.suggestKV();
+        telemetry.addLine("=== FLYWHEEL ===");
+        telemetry.addData("flywheel", flywheelOn ? "ON" : "OFF (press X)");
+        telemetry.addData("target / avg / raw", "%.0f / %.0f / %.0f",
+                r.l.getTargetRPM(), r.l.getSmoothRPM(), r.l.getRPM());
+        telemetry.addData("error (target - avg)", "%+.0f", r.l.getTargetRPM() - r.l.getSmoothRPM());
+        telemetry.addData("ripple (max-min)", "%.0f rpm", r.l.getRipple());
+        telemetry.addData("READY", r.l.isReady());
+        telemetry.addData("power / integral part", "%.3f / %+.3f", r.l.getPower(), r.l.getIntegralPower());
+        telemetry.addData("battery", "%.2f V", r.l.getVoltage());
+        telemetry.addData("power at 12 V", "%.3f", r.l.getPowerAtNominal());
+        telemetry.addData("kV suggested", Double.isNaN(kvSug) ? "- (not steady / maxed out)" : String.format("%.6f", kvSug));
+
+        telemetry.addLine("=== TRANSFER ===");
+        telemetry.addData("velocity / target", "%.0f / %.0f ticks/s", r.tr.getVelocity(), Transfer.targetVelocity);
+        telemetry.addData("power / PID on", "%.2f / %b", r.tr.getPower(), r.tr.isShooting());
+
+        telemetry.addLine("=== LAST SHOT ===");
+        telemetry.addData("waited / at speed", "%d ms / %b", LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady);
+        telemetry.addData("balls / end", "%d / %s", LaunchCommand.lastBalls, LaunchCommand.lastEnd);
+        telemetry.addData("rpm err per ball", LaunchCommand.lastBallErr);
+        telemetry.addData("recover ms", LaunchCommand.lastRecoverMs);
+        telemetry.addData("biggest drop", "%.0f rpm", LaunchCommand.lastDropRpm);
+        for (int i = 0; i < feedLog.size(); i++) telemetry.addData("feed #" + (i + 1), feedLog.get(i));
+        if (feed == LaunchCommand.Feed.FEED)
+            telemetry.addData("feed now", "transfer %.0f ticks/s pow %.2f %.1fA | intake %.1fA",
+                    r.tr.getVelocity(), r.tr.getPower(), r.tr.getCurrentA(), r.i.getCurrentA());
+        telemetry.addData("hood", "%.3f", HOOD);
+        telemetry.addData("loop", "%.1f ms", loopMs);
+
+        // Plain numbers for the Dashboard Graph tab.
+        telemetry.addData("rpm_raw", r.l.getRPM());
+        telemetry.addData("rpm_avg", r.l.getSmoothRPM());
+        telemetry.addData("rpm_target", r.l.getTargetRPM());
+        telemetry.addData("power_x1000", r.l.getPower() * 1000);
+        telemetry.addData("transfer_vel", r.tr.getVelocity());
+        telemetry.addData("transfer_target", r.tr.isShooting() ? Transfer.targetVelocity : 0);
         telemetry.update();
     }
 

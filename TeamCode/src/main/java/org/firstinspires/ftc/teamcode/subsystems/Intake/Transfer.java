@@ -20,7 +20,9 @@ public class Transfer {
 
     // Shooting velocity PID (ticks/s). Only active between shoot() and the next set()/spin*().
     public static double kP = 0.0008, kI = 0, kD = 0.00002, kF = 0.0004;
-    public static double targetVelocity = 2100;     // ticks/s while shooting
+    // ticks/s while shooting. Tested 1600 / 2100 / 2600: 1600 gives the tightest grouping
+    // (flywheel recovers more between balls) and still gets all 4 balls out.
+    public static double targetVelocity = 1600;
     public static double maxIntegral = 0.3;         // clamp on the I term (power units)
     public static double minPower = 0, maxPower = 1;
     public static boolean encoderReversed = false;
@@ -47,6 +49,11 @@ public class Transfer {
         if (pidActive) return;
         pidActive = true;
         resetPid();
+    }
+
+    /** Power sent to the transfer motor right now. */
+    public double getPower() {
+        return i.getPower();
     }
 
     public boolean isShooting() {

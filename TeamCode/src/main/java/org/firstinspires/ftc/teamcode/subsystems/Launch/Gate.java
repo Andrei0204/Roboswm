@@ -10,6 +10,10 @@ import com.qualcomm.robotcore.hardware.Servo;
 
 @Config
 public class Gate {
+    /** Servo positions, tunable in FTC Dashboard. */
+    public static double OPEN_POS = 0.15;
+    public static double CLOSE_POS = 0.35;
+
     private Servo g;
     //TODO 0.295 ,0.37
     Mode mode = Mode.CLOSE;
@@ -25,22 +29,21 @@ public class Gate {
         this.mode = mode;setpos();
     }
     public void setpos(){
-        g.setPosition(mode.position);
+        g.setPosition(mode.position());
     }
     public Command setcom(Mode mode ){
         return instant(()->{
             this.mode=mode;
-            g.setPosition(mode.position);
+            g.setPosition(mode.position());
         });
     }
 
     public enum Mode {
-        OPEN(0.15),
-        CLOSE(0.4);
-        public double position;
+        OPEN,
+        CLOSE;
 
-        Mode(double position) {
-            this.position = position;
+        public double position() {
+            return this == OPEN ? OPEN_POS : CLOSE_POS;
         }
     }
 }

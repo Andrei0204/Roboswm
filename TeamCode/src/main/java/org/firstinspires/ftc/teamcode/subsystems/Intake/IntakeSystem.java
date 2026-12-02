@@ -4,6 +4,7 @@ import static com.pedropathing.ivy.commands.Commands.branch;
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 
+import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.CommandBuilder;
 import com.qualcomm.robotcore.hardware.HardwareMap;
@@ -11,7 +12,24 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import java.util.LinkedHashMap;
 import java.util.function.BooleanSupplier;
 
+@Config
 public class IntakeSystem {
+    /** While a shot is feeding (state 2). */
+    public static double SHOOT_INTAKE_POWER = 0.9;
+    /** true = transfer on its velocity PID. false (default) = fixed power SHOOT_TRANSFER_POWER. */
+    public static boolean SHOOT_TRANSFER_PID = false;
+    /** Transfer power while shooting (the value the robot used before the PID). */
+    public static double SHOOT_TRANSFER_POWER = 1;
+    /** Intake servo position while shooting (state 2) and between balls (state 5). */
+    public static Tavalug.Mode SHOOT_TAVALUG = Tavalug.Mode.INIT;
+    /** Between two balls (state 5): transfer stopped so the next ball waits, intake may keep
+     *  pushing the balls behind it forward. 0 / 0 = everything stopped. */
+    public static double PAUSE_INTAKE_POWER = 0;
+    public static double PAUSE_TRANSFER_POWER = 0;
+    /** Before a volley (state 6), gate closed: push the balls gently together against the gate. */
+    public static double PACK_INTAKE_POWER = 0.6;
+    public static double PACK_TRANSFER_POWER = 0.3;
+
     public final Intake intake;
     public final Transfer transfer;
     public final Tavalug tavalug;
@@ -51,7 +69,12 @@ public class IntakeSystem {
         this.intakestate = intakestate;
         if (intakestate == 0) apply(0, 0, Tavalug.Mode.UP);
         else if (intakestate == 1 || intakestate == 3) apply(1, 1, Tavalug.Mode.COLLECT_FLOARE);
-        else if (intakestate == 2) apply(0.9,0.75, Tavalug.Mode.INIT);
+        else if (intakestate == 2) {
+            if (SHOOT_TRANSFER_PID) applyShoot(SHOOT_INTAKE_POWER, SHOOT_TAVALUG);
+            else apply(SHOOT_INTAKE_POWER, SHOOT_TRANSFER_POWER, SHOOT_TAVALUG);
+        }
+        else if (intakestate == 5) apply(PAUSE_INTAKE_POWER, PAUSE_TRANSFER_POWER, SHOOT_TAVALUG);
+        else if (intakestate == 6) apply(PACK_INTAKE_POWER, PACK_TRANSFER_POWER, SHOOT_TAVALUG);
         else if (intakestate == 4) apply(Intake.out, 0, Tavalug.Mode.COLLECT_FLOARE);
     }
 

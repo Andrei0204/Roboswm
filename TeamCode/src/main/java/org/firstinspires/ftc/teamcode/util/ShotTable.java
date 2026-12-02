@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.util;
 
+import org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot;
+
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -38,11 +40,13 @@ public final class ShotTable {
     static {
 
 
-        add(50.6, 2370         , 0.42);
-//        add(41.9, 2320, 0.435);
-        add(46, 2370         , 0.42);
-        add(40, 2340         , 0.434);
-        add(35, 2340         , 0.474);
+        // Old points (tuned before the new launcher). Temporary until the new ones are saved
+        // from Tele (gamepad 2 X). Hood 0.42 is clamped to Pivot.MIN = 0.43.
+//        add(50.6, 2370, 0.42);
+//        add(46, 2370, 0.42);
+        add(40, 2340, 0.434);
+//        add(35, 2340, 0.474);
+//        add(41.9, 2320, 0.435); // single-point setup; 2320 sits oddly between 2340 and 2370
 
 //        add(34, 2450, 0.49);
     }
@@ -60,6 +64,13 @@ public final class ShotTable {
 
     /** Interpolated shot for a distance (same units as the table, inches). */
     public static Shot get(double distance) {
+        Shot s = getRaw(distance);
+        // The hood cannot go past Pivot's limits, so report what it will really do.
+        double hood = Math.max(Pivot.MIN, Math.min(Pivot.MAX, s.hood));
+        return hood == s.hood ? s : new Shot(s.rpm, hood);
+    }
+
+    private static Shot getRaw(double distance) {
         if (TABLE.isEmpty()) throw new IllegalStateException("ShotTable is empty");
         if (Double.isNaN(distance)) return TABLE.firstEntry().getValue();
 
