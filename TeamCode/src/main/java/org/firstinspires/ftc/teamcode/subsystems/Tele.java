@@ -36,6 +36,7 @@ import org.firstinspires.ftc.teamcode.util.Alliance;
 import org.firstinspires.ftc.teamcode.util.CommandOpMode;
 import org.firstinspires.ftc.teamcode.util.ShootingCalc;
 import org.firstinspires.ftc.teamcode.util.ShotTable;
+import org.firstinspires.ftc.teamcode.util.ShotLogger;
 
 @Config
 public class Tele extends CommandOpMode {
@@ -69,6 +70,9 @@ public class Tele extends CommandOpMode {
 
     ElapsedTime timp;
 
+    /** DIAG: records every volley (see ShotLogger). Does not change any behaviour. */
+    ShotLogger shotLog;
+
     public Tele(Alliance alliance) {
         this.alliance = alliance;
 
@@ -91,6 +95,7 @@ public class Tele extends CommandOpMode {
         // Created in init (not start) so the turret encoder can be reset during init_loop.
         r = new RoboModules(hardwareMap);
         is = r.is;
+        shotLog = new ShotLogger(hardwareMap);
     }
 
     @Override
@@ -111,6 +116,7 @@ public class Tele extends CommandOpMode {
 
 
         OpModeStorage.autonomousEndPose = new Pose(0, 0);
+        shotLog.markSession(alliance + " TELE");
     }
 
     @Override
@@ -188,6 +194,10 @@ public class Tele extends CommandOpMode {
         r.p.tester();
         r.bs.update();
         rpmLight();
+        if (robopose != null)
+            shotLog.update(feed, r.l, anglepivot, r.p.getPos(), r.tr.getVelocity(),
+                    robopose.x(), robopose.y(), robopose.heading(), distance,
+                    r.t.getTargetDegrees() - r.t.getRawAngleDegrees(), goalName());
     }
 
     void telemetry() {
@@ -197,6 +207,12 @@ public class Tele extends CommandOpMode {
         double bearingDeg = Math.toDegrees(anglenou);
         double headingDeg = robopose == null ? Double.NaN : Math.toDegrees(robopose.heading());
         boolean clamped = distance < ShotTable.minDistance() || distance > ShotTable.maxDistance();
+
+        // ===== SHOT LOG (copy these lines) =====
+        telemetry.addLine("=== SHOT LOG === next shot #" + (shotLog.getShotNo() + (shotLog.isRecording() ? 0 : 1))
+                + (shotLog.isRecording() ? "  (recording...)" : ""));
+        java.util.List<String> h = shotLog.getHistory();
+        for (int k = h.size() - 1; k >= 0; k--) telemetry.addLine(h.get(k));
 
         // ===== TRANSFER =====
         telemetry.addLine("=== TRANSFER ===");
