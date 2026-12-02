@@ -162,7 +162,7 @@ public class ShooterTuneTele extends CommandOpMode {
         r.t.tester();
         r.l.tester();
         r.p.tester();
-        r.bs.update();
+       // r.bs.update();
 
         // Feeding a shot wins over the bumper; set directly so nothing can block it.
         is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : gamepad1.right_bumper ? 1 : 0);

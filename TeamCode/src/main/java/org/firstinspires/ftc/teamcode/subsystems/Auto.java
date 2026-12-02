@@ -99,7 +99,7 @@ public class Auto extends CommandOpMode {
         r.t.tester();
         r.l.tester();
         r.p.tester();
-        r.bs.update();
+        //r.bs.update();
         // Intake is set directly every loop, so shooting can never block or override it.
         is.set(feed == LaunchCommand.Feed.FEED ? 2 : feed == LaunchCommand.Feed.HOLD ? 0 : desiredIntake);
     }

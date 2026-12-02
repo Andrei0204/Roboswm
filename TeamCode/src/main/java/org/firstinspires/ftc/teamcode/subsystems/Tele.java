@@ -186,7 +186,7 @@ public class Tele extends CommandOpMode {
         r.t.tester();
         r.l.tester();
         r.p.tester();
-        r.bs.update();
+        //r.bs.update();
         rpmLight();
     }
 
@@ -259,7 +259,6 @@ public class Tele extends CommandOpMode {
         // ===== OTHER =====
         telemetry.addLine("=== OTHER ===");
         telemetry.addData("floare", r.f.getMode());
-        telemetry.addData("sensor", r.bs.debug());
         telemetry.update();
     }
 

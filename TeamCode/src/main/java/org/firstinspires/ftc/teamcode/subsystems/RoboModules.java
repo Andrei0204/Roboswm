@@ -25,7 +25,7 @@ public class RoboModules {
     public IntakeSystem is=null;
 
     public Flower f = null;
-    public BallSensor bs = null;
+    //public BallSensor bs = null;
     public Indicator led = null;
 
 
@@ -43,7 +43,7 @@ public class RoboModules {
         tav=new Tavalug(hardwareMap);
         is=new IntakeSystem(i, tr, tav);
         f=new Flower(hardwareMap);
-        bs=new BallSensor(hardwareMap);
+        //bs=new BallSensor(hardwareMap);
         led=new Indicator(hardwareMap);
     }
 }
