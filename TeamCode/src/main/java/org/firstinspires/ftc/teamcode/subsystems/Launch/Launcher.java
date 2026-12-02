@@ -29,15 +29,15 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 @Config
 public class Launcher {
     // Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm.
-    public static double kV = 0.0003;
+    public static double kV = 0.00034;
     public static double kS = 0.0;
     // Feedback.
-    public static double kP = 0.002;
-    public static double kI = 0.001;          // closes the steady error in ~1 s
+    public static double kP = 0.008;
+    public static double kI = 0.0000;          // closes the steady error in ~1 s
     public static double I_ZONE_RPM = 200;    // integral only builds this close to target
     public static double I_MAX_POWER = 0.3;   // most the integral may add/remove
 
-    public static double BANG_BANG_RPM = 130;
+    public static double BANG_BANG_RPM = 50;
     public static double BRAKE_OVER_RPM = 170;
     public static double BRAKE_POWER = -0.1;
 
