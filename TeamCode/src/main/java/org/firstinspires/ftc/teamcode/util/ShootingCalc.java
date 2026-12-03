@@ -11,10 +11,10 @@ public class ShootingCalc {
     public static Pose RED_REAR = new Pose(58.5, 79);
     public static Pose RED_START = new Pose(6.9, 6.9, 0);
     public static Pose RED_START_new = new Pose(38, 58.8, 0);
-    public static Pose BLUE_AUD = new Pose(84, 65);
-    public static Pose BLUE_REAR = new Pose(84, 70);
+    public static Pose BLUE_AUD = new Pose(84, 48 );
+    public static Pose BLUE_REAR = new Pose(84, 79);
     public static Pose BLUE_START = new Pose(137, 127, Math.PI);
-    public static Pose BLUE_START_new = new Pose(105, 74, Math.PI);
+    public static Pose BLUE_START_new = new Pose(105, 71.8, Math.PI);
 
     private static boolean same(Pose a, Pose b) {
         return Math.abs(a.x() - b.x()) < 1e-6 && Math.abs(a.y() - b.y()) < 1e-6;

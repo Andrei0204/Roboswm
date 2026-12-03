@@ -97,7 +97,7 @@ public class Tele extends CommandOpMode {
         if (alliance == Alliance.RED)
             Goal = ShootingCalc.RED_AUD;
         else
-            Goal = ShootingCalc.BLUE_AUD;
+            Goal = ShootingCalc.BLUE_REAR   ;
 
         // Created in init (not start) so the turret encoder can be reset during init_loop.
         r = new RoboModules(hardwareMap);
@@ -135,6 +135,7 @@ public class Tele extends CommandOpMode {
 
         teleopdrive();
         update();
+        shotLogTick();
         telemetry();
         if (gamepad1.dpadDownWasPressed()) {
 
@@ -146,8 +147,10 @@ public class Tele extends CommandOpMode {
         }
         // One shot per press: the trigger must be released before the next one.
         boolean trigger = gamepad1.right_trigger > 0.2;
-        if (trigger && !lastTrigger)
+        if (trigger && !lastTrigger) {
+            shotLogPress();
             Scheduler.schedule(launch());
+        }
         lastTrigger = trigger;
 
         // D-pad up toggles the flower between DOWN and UP.
@@ -174,6 +177,10 @@ public class Tele extends CommandOpMode {
             savedPoints.add(0, String.format("add(%.1f, %.0f, %.3f);", distance, flywheelspeed, anglepivot));
             while (savedPoints.size() > 8) savedPoints.remove(savedPoints.size() - 1);
         }
+
+        // Shot result for the log: gamepad2 right bumper = last shot went IN, left bumper = MISSED.
+        if (gamepad2.rightBumperWasPressed()) shotLogResult("IN");
+        if (gamepad2.leftBumperWasPressed()) shotLogResult("MISS");
 
         // The goal never changes in the middle of a shot.
         if ((gamepad1.bWasPressed() || gamepad2.bWasPressed()) && feed == LaunchCommand.Feed.OFF) {
@@ -233,6 +240,15 @@ public class Tele extends CommandOpMode {
         double bearingDeg = Math.toDegrees(anglenou);
         double headingDeg = robopose == null ? Double.NaN : Math.toDegrees(robopose.heading());
         boolean clamped = distance < ShotTable.minDistance() || distance > ShotTable.maxDistance();
+
+        // ===== SHOT LOG (one CSV row per shot, copy it all after the match) =====
+        shotLogTelemetry();
+        if (!FULL_TELEMETRY) {
+            telemetry.addData("live", "dist %.1f in | tgt %.0f rpm | rpm %.0f/%.0f | %.2f V | trim %+.0f/%+.3f",
+                    distance, flywheelspeed, r.l.getRPM(), r.l.getSmoothRPM(), r.l.getVoltage(), RPM_TRIM, HOOD_TRIM);
+            telemetry.update();
+            return;
+        }
 
         // ===== DRIVER TRIM (gamepad 2) =====
         telemetry.addLine("=== TRIM (gp2: dpad up/down rpm, right/left hood, A reset, X save) ===");
@@ -314,6 +330,230 @@ public class Tele extends CommandOpMode {
         telemetry.update();
     }
 
+
+
+    // =====================================================================================
+    // SHOT LOG (telemetry only, changes nothing on the robot).
+    // One row per shot, up to MAX_SHOT_LOG rows. Columns:
+    //   n        shot number            goal     AUD/REAR            dist  turret->goal in
+    //   tgt      target rpm             hood     hood target         trim  rpm/hood trim
+    //   x,y,hd   robot pose (in, deg)
+    //   P_*      at the trigger press:  V battery, rpm smooth, ripple, turret error deg, robot speed in/s
+    //   F_*      when the first ball starts feeding (gate open): wait ms, ready, aim, rpm smooth/raw,
+    //            ripple, turret error, robot speed, hood actual, battery
+    //   D_*      during the shot: min raw rpm, drop below target, dips (time ms from feed start : min rpm),
+    //            min battery, transfer speed min/avg ticks/s, worst turret error, worst robot speed,
+    //            worst robot rotation deg/s
+    //   E_*      end: balls counted, end reason, rpm per ball (smooth - target), recover ms, feed ms, rpm at end
+    //   res      gamepad2 right bumper = IN, left bumper = MISS (marks the LAST shot)
+    // =====================================================================================
+    /** false = only the shot log + one live line (fits the screen). true = the old full telemetry too. */
+    public static boolean FULL_TELEMETRY = false;
+    public static int MAX_SHOT_LOG = 30;
+    /** Ball detector (hub rpm has 21 rpm steps and up to ~43 rpm of ripple, so 60 / 40 never trigger on noise). */
+    public static double BALL_DIP_RPM = 60, BALL_RISE_RPM = 40;
+    public static long TRACE_MS = 20;
+
+    static final class Shot {
+        int n;
+        String goal, flower;
+        double dist, tgt, hood, trimR, trimH, rx, ry, hd;
+        double pV, pRpmS, pRip, pTerr, pSpd;
+        boolean fSeen, fReady, fAim;
+        double fWait, fRpmS, fRpm, fRip, fTerr, fSpd, fHoodAct, fV;
+        double minRpm = Double.MAX_VALUE, maxTerr, maxSpd, maxRot, trMin = Double.MAX_VALUE, trSum;
+        int trN, dipCount;
+        // Ball detector: a ball = a dip of BALL_DIP_RPM from the running peak, re-armed after a rise of BALL_RISE_RPM.
+        boolean armed = true;
+        double hi = 0, lo = 0, dipT = 0;
+        final StringBuilder dips = new StringBuilder();
+        // RPM trace during the shot: "ms:rpm/transferSpeed" every TRACE_MS from the first feed.
+        final StringBuilder trace = new StringBuilder();
+        long lastTraceNs = 0;
+        int balls;
+        String end = "?", ballErr = "", recover = "", res = "-";
+        double feedMs, rpmEnd, minV, drop;
+        long pressNs, feedNs;
+        boolean seenActive, done;
+    }
+
+    final java.util.List<Shot> shotLog = new java.util.ArrayList<>();
+    Shot curShot = null;
+    int shotCounter = 0;
+    double prevHeadingDeg = Double.NaN;
+
+    static final String SHOT_HEADER = "n;goal;dist;tgt;hood;trimR;trimH;x;y;hd;fl"
+            + ";P_V;P_rpmS;P_rip;P_terr;P_spd"
+            + ";F_wait;F_ready;F_aim;F_rpmS;F_rpm;F_rip;F_terr;F_spd;F_hood;F_V"
+            + ";D_minRpm;D_drop;D_balls(ms:minRpm);D_minV;D_trMin;D_trAvg;D_maxTerr;D_maxSpd;D_maxRot"
+            + ";E_balls;E_end;E_ballErr;E_recMs;E_feedMs;E_rpmEnd;res";
+
+    double robotSpeed() {
+        return follower.velocity().linSpeed();
+    }
+
+    double turretErr() {
+        return r.t.getTargetDegrees() - r.t.getRawAngleDegrees();
+    }
+
+    void shotLogPress() {
+        if (curShot != null && !curShot.done) shotLogFinish("restarted");
+        Shot s = new Shot();
+        s.n = ++shotCounter;
+        s.goal = goalName().substring(0, 3);
+        s.flower = r.f.getMode().toString();
+        s.dist = distance;
+        s.tgt = flywheelspeed;
+        s.hood = anglepivot;
+        s.trimR = RPM_TRIM;
+        s.trimH = HOOD_TRIM;
+        s.rx = robopose.x();
+        s.ry = robopose.y();
+        s.hd = Math.toDegrees(robopose.heading());
+        s.pV = r.l.getVoltage();
+        s.pRpmS = r.l.getSmoothRPM();
+        s.pRip = r.l.getRipple();
+        s.pTerr = turretErr();
+        s.pSpd = robotSpeed();
+        s.pressNs = System.nanoTime();
+        curShot = s;
+        shotLog.add(s);
+        while (shotLog.size() > MAX_SHOT_LOG) shotLog.remove(0);
+    }
+
+    void shotLogTick() {
+        double headDeg = robopose == null ? Double.NaN : Math.toDegrees(robopose.heading());
+        double rot = 0;
+        if (!Double.isNaN(prevHeadingDeg) && !Double.isNaN(headDeg) && loopMs > 0)
+            rot = Math.abs(wrap180(headDeg - prevHeadingDeg)) / (loopMs / 1000.0);
+        prevHeadingDeg = headDeg;
+
+        Shot s = curShot;
+        if (s == null || s.done) return;
+        if (feed != LaunchCommand.Feed.OFF) s.seenActive = true;
+        if (s.seenActive && feed == LaunchCommand.Feed.OFF) {
+            shotLogFinish(null);
+            return;
+        }
+        if (!s.seenActive) return;
+
+        long now = System.nanoTime();
+        double raw = r.l.getRPM();
+        s.maxTerr = Math.max(s.maxTerr, Math.abs(turretErr()));
+        s.maxSpd = Math.max(s.maxSpd, robotSpeed());
+        s.maxRot = Math.max(s.maxRot, rot);
+
+        if (feed == LaunchCommand.Feed.FEED && !s.fSeen) {
+            s.fSeen = true;
+            s.feedNs = now;
+            s.fWait = (now - s.pressNs) / 1e6;
+            s.fReady = r.l.isReady();
+            s.fAim = true;
+            s.fRpmS = r.l.getSmoothRPM();
+            s.fRpm = raw;
+            s.fRip = r.l.getRipple();
+            s.fTerr = turretErr();
+            s.fSpd = robotSpeed();
+            s.fHoodAct = r.p.getPos();
+            s.fV = r.l.getVoltage();
+        }
+        if (s.fSeen) {
+            s.minRpm = Math.min(s.minRpm, raw);
+            // Ball detector, relative to the running peak (works while the flywheel never gets back
+            // to the target between balls, which the old target-relative check could not see).
+            double tms = (now - s.feedNs) / 1e6;
+            if (s.armed) {
+                s.hi = Math.max(s.hi, raw);
+                if (raw < s.hi - BALL_DIP_RPM) {
+                    s.armed = false;
+                    s.dipCount++;
+                    s.dipT = tms;
+                    s.lo = raw;
+                }
+            } else {
+                s.lo = Math.min(s.lo, raw);
+                if (raw > s.lo + BALL_RISE_RPM) {
+                    appendDip(s);
+                    s.armed = true;
+                    s.hi = raw;
+                }
+            }
+            if (feed == LaunchCommand.Feed.FEED) {
+                double v = r.tr.getVelocity();
+                s.trMin = Math.min(s.trMin, v);
+                s.trSum += v;
+                s.trN++;
+            }
+            if (s.lastTraceNs == 0 || (now - s.lastTraceNs) / 1e6 >= TRACE_MS) {
+                s.lastTraceNs = now;
+                if (s.trace.length() > 0) s.trace.append(' ');
+                s.trace.append(Math.round(tms)).append(':').append(Math.round(raw))
+                        .append('/').append(Math.round(r.tr.getVelocity()));
+            }
+        }
+    }
+
+    static void appendDip(Shot s) {
+        if (s.dips.length() > 0) s.dips.append(' ');
+        s.dips.append(Math.round(s.dipT)).append(':').append(Math.round(s.lo));
+    }
+
+    void shotLogFinish(String forcedEnd) {
+        Shot s = curShot;
+        if (s == null || s.done) return;
+        s.done = true;
+        long now = System.nanoTime();
+        if (!s.armed) appendDip(s);
+        s.end = forcedEnd != null ? forcedEnd : LaunchCommand.lastEnd;
+        s.balls = s.dipCount; // own detector (LaunchCommand's one only sees the first dip in a volley)
+        s.ballErr = LaunchCommand.lastBallErr;
+        s.recover = LaunchCommand.lastRecoverMs;
+        s.minV = LaunchCommand.lastMinVolts;
+        s.drop = s.minRpm == Double.MAX_VALUE ? 0 : s.tgt - s.minRpm;
+        s.feedMs = s.fSeen ? (now - s.feedNs) / 1e6 : 0;
+        s.rpmEnd = r.l.getSmoothRPM();
+        if (s.fSeen && forcedEnd == null) {
+            s.fWait = LaunchCommand.lastWaitMs; // exact wait before the gate opened
+            s.fReady = LaunchCommand.lastWasReady;
+            s.fAim = LaunchCommand.lastAimOk;
+        }
+        com.qualcomm.robotcore.util.RobotLog.ii("SHOTLOG", shotRow(s));
+        com.qualcomm.robotcore.util.RobotLog.ii("SHOTLOG", "trace " + s.n + ": " + s.trace);
+    }
+
+    void shotLogResult(String res) {
+        if (shotLog.isEmpty()) return;
+        shotLog.get(shotLog.size() - 1).res = res;
+    }
+
+    static String shotRow(Shot s) {
+        java.util.Locale L = java.util.Locale.US;
+        double trAvg = s.trN > 0 ? s.trSum / s.trN : 0;
+        double trMin = s.trMin == Double.MAX_VALUE ? 0 : s.trMin;
+        double minRpm = s.minRpm == Double.MAX_VALUE ? 0 : s.minRpm;
+        return String.format(L,
+                "%d;%s;%.1f;%.0f;%.3f;%+.0f;%+.3f;%.1f;%.1f;%.0f;%s"
+                        + ";%.2f;%.0f;%.0f;%.1f;%.1f"
+                        + ";%.0f;%b;%b;%.0f;%.0f;%.0f;%.1f;%.1f;%.3f;%.2f"
+                        + ";%.0f;%.0f;[%s];%.2f;%.0f;%.0f;%.1f;%.1f;%.0f"
+                        + ";%d;%s;[%s];[%s];%.0f;%.0f;%s",
+                s.n, s.goal, s.dist, s.tgt, s.hood, s.trimR, s.trimH, s.rx, s.ry, s.hd, s.flower,
+                s.pV, s.pRpmS, s.pRip, s.pTerr, s.pSpd,
+                s.fWait, s.fReady, s.fAim, s.fRpmS, s.fRpm, s.fRip, s.fTerr, s.fSpd, s.fHoodAct, s.fV,
+                minRpm, s.drop, s.dips, s.minV, trMin, trAvg, s.maxTerr, s.maxSpd, s.maxRot,
+                s.balls, s.end, s.ballErr, s.recover, s.feedMs, s.rpmEnd, s.res);
+    }
+
+    void shotLogTelemetry() {
+        telemetry.addLine("=== SHOT LOG (" + shotLog.size() + " shots; gp2 R-bumper = IN, L-bumper = MISS) ===");
+        if (shotLog.isEmpty()) return;
+        telemetry.addLine(SHOT_HEADER);
+        for (Shot s : shotLog) {
+            telemetry.addLine(s.done ? shotRow(s) : shotRow(s) + " (RUNNING)");
+        }
+        telemetry.addLine("=== TRACES (ms from first feed : hub rpm / transfer ticks/s) ===");
+        for (Shot s : shotLog) telemetry.addLine("trace " + s.n + ": " + s.trace);
+    }
 
     /** Driver light: AMBER = shooting at the audience goal, BLUE = rear goal. */
     void rpmLight() {

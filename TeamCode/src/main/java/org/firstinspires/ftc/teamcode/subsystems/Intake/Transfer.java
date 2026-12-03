@@ -19,7 +19,17 @@ public class Transfer {
     public static double out = -1;
 
     // Shooting velocity PID (ticks/s). Only active between shoot() and the next set()/spin*().
-    public static double kP = 0.0008, kI = 0, kD = 0.00002, kF = 0.0004;
+    public static double kP = 0.0008, kI = 0.002, kD = 0.00002, kF = 0.0004;
+    /** The integral only grows this close to the target (not during the start-up ramp). Stops windup. */
+    public static double I_ZONE = 300;
+    /**
+     * Battery compensation: every power term is scaled by REF_VOLTS / battery, so the transfer
+     * runs the same speed on a 13.5 V and a 12 V battery (the old code slowed down by ~25% as the
+     * battery sagged, so balls reached the flywheel at different speeds).
+     */
+    public static double REF_VOLTS = 12.5;
+    public static long VOLTAGE_READ_MS = 40;
+    public static double VOLTAGE_FILTER = 0.5;
     // ticks/s while shooting. Tested 1600 / 2100 / 2600: 1600 gives the tightest grouping
     // (flywheel recovers more between balls) and still gets all 4 balls out.
     public static double targetVelocity = 1600;
@@ -30,11 +40,16 @@ public class Transfer {
     private boolean pidActive = false;
     private double integral = 0, lastError = 0, lastTime = 0;
     private boolean firstRun = true;
+    private final com.qualcomm.robotcore.hardware.VoltageSensor battery;
+    private double voltage = 0;
+    private long lastVoltageRead = 0;
 
 
     public Transfer(HardwareMap hardwareMap) {
         i = hardwareMap.get(DcMotorEx.class, "transferp");
         enc = hardwareMap.get(DcMotorEx.class, "BR");
+        battery = hardwareMap.voltageSensor.iterator().hasNext()
+                ? hardwareMap.voltageSensor.iterator().next() : null;
         set(0);
     }
 
@@ -73,15 +88,28 @@ public class Transfer {
     }
 
     /** Run the PID. Does nothing unless shoot() was called, so it is safe to call every loop. */
+    /** Battery voltage, filtered, read every VOLTAGE_READ_MS. Falls back to REF_VOLTS if unavailable. */
+    private double readVoltage() {
+        if (battery == null) return REF_VOLTS;
+        long nowNs = System.nanoTime();
+        if (voltage <= 0 || nowNs - lastVoltageRead > VOLTAGE_READ_MS * 1_000_000L) {
+            lastVoltageRead = nowNs;
+            double v = battery.getVoltage();
+            if (v > 7) voltage = voltage <= 0 ? v : voltage + VOLTAGE_FILTER * (v - voltage);
+        }
+        return voltage > 7 ? voltage : REF_VOLTS;
+    }
+
     public void update() {
         if (!pidActive) return;
+        double comp = REF_VOLTS / readVoltage();
         double now = System.nanoTime() / 1e9;
         double error = targetVelocity - getVelocity();
         double dt = firstRun ? 0 : now - lastTime;
 
         double d = 0;
         if (!firstRun && dt > 1e-4) {
-            integral += error * dt * kI;
+            if (Math.abs(error) < I_ZONE) integral += error * dt * kI;
             integral = Math.max(-maxIntegral, Math.min(maxIntegral, integral));
             d = (error - lastError) / dt;
         }
@@ -89,7 +117,7 @@ public class Transfer {
         lastError = error;
         lastTime = now;
 
-        double power = kF * targetVelocity + kP * error + integral + kD * d;
+        double power = (kF * targetVelocity + kP * error + integral + kD * d) * comp;
         power = Math.max(minPower, Math.min(maxPower, power));
         i.setPower(power);
     }
