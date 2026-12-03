@@ -68,6 +68,8 @@ public final class LaunchCommand {
     /** Recovery wait before each ball after the first, ms. */
     public static String lastRecoverMs = "";
     public static String lastEnd = "";
+    /** Lowest battery voltage during the last shot (under load). */
+    public static double lastMinVolts = Double.NaN;
 
     /** What the OpMode does with the intake/transfer. */
     public enum Feed {
@@ -134,6 +136,7 @@ public final class LaunchCommand {
                     lastBallErr = "";
                     lastRecoverMs = "";
                     lastEnd = "running";
+                    launcher.resetMinVoltage();
                     gate.setMode(Gate.Mode.CLOSE);
                     setFeed.accept(PACK_MS > 0 ? Feed.PACK : Feed.HOLD);
                 })
@@ -220,6 +223,7 @@ public final class LaunchCommand {
                 })
                 .setDone(() -> phase[0] == Phase.DONE)
                 .setEnd(reason -> {
+                    lastMinVolts = launcher.getMinVoltage();
                     if (phase[0] != Phase.DONE && phase[0] != Phase.TAIL) lastEnd = "cancelled";
                     phase[0] = Phase.DONE;
                     gate.setMode(Gate.Mode.CLOSE);

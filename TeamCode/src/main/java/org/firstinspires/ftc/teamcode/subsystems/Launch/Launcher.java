@@ -57,10 +57,16 @@ public class Launcher {
      * ball is then the same on a 13 V and a 12 V battery, so the balls after the first leave the
      * same way on any charge. 0 = no cap (full battery voltage).
      */
-    public static double MAX_VOLTS = 12.0;
-    /** Battery read this often; filtered so one sag under load does not jerk the power. */
-    public static long VOLTAGE_READ_MS = 100;
-    public static double VOLTAGE_FILTER = 0.3;
+    public static double MAX_VOLTS = 14.0;
+    /**
+     * Battery read this often; filtered so one sag under load does not jerk the power.
+     * A volley lasts ~450 ms and the battery sags during it, so the filter must follow within
+     * ~100 ms (the old 100 ms / 0.3 took ~300 ms and was still using the pre-volley voltage).
+     */
+    public static long VOLTAGE_READ_MS = 40;
+    public static double VOLTAGE_FILTER = 0.5;
+    /** Less recovery voltage than this (volts above what holding the target needs) = warn. */
+    public static double LOW_HEADROOM_VOLTS = 1.0;
 
     // ---- Ready (calibration step 2) ----
     // Measured at steady speed: average within ~5 rpm, hub steps 21 rpm. 15 is tight but safe.
@@ -91,6 +97,7 @@ public class Launcher {
     private int bufHead = 0, bufCount = 0;
 
     private double voltage = NOMINAL_VOLTAGE;
+    private double minRawVoltage = Double.NaN;
     private long lastVoltageRead = 0;
     private boolean voltageValid = false;
 
@@ -147,6 +154,35 @@ public class Launcher {
     /** Filtered battery voltage used for compensation. */
     public double getVoltage() {
         return voltage;
+    }
+
+    /** Volts the motor needs to just hold the target speed (feedforward, no ball). */
+    public double getHoldVolts() {
+        return target <= 0 ? 0 : (kS + kV * target) * NOMINAL_VOLTAGE;
+    }
+
+    /**
+     * Volts the motor can get above what holding the target needs: this is all that spins the
+     * flywheel back up after a ball. Small = the balls after the first leave slower.
+     */
+    public double getHeadroomVolts() {
+        double avail = MAX_VOLTS > 0 ? Math.min(MAX_VOLTS, voltage) : voltage;
+        return avail - getHoldVolts();
+    }
+
+    /** True when the battery is too low to recover properly at the current target. */
+    public boolean isBatteryLow() {
+        return target > 0 && voltageValid && getHeadroomVolts() < LOW_HEADROOM_VOLTS;
+    }
+
+    /** Starts a new lowest-battery-voltage measurement (call at the start of a shot). */
+    public void resetMinVoltage() {
+        minRawVoltage = Double.NaN;
+    }
+
+    /** Lowest unfiltered battery voltage read since resetMinVoltage(). */
+    public double getMinVoltage() {
+        return minRawVoltage;
     }
 
     /** Power the integral adds right now. */
@@ -280,6 +316,7 @@ public class Launcher {
             lastVoltageRead = now;
             double v = battery.getVoltage();
             if (v > 7) {
+                if (Double.isNaN(minRawVoltage) || v < minRawVoltage) minRawVoltage = v;
                 voltage = voltageValid ? voltage + VOLTAGE_FILTER * (v - voltage) : v;
                 voltageValid = true;
             }

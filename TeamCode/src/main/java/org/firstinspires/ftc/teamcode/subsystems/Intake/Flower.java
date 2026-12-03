@@ -45,7 +45,7 @@ public class Flower {
     public enum Mode {
         UP(0.9), //0.7 buna
         /** Collects every ball (POLLEN and NECTAR). */
-        DOWN(0.5); // vedem
+        DOWN(0.45); // vedem
 
 
 

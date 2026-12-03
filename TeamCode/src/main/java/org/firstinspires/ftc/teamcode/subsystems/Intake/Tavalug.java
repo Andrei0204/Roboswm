@@ -51,10 +51,10 @@ public class Tavalug {
         /** Collects every ball (POLLEN and NECTAR). */
         COLLECT_ALL(0.52), // 0.57 valoare buna
 
-        COLLECT_POLLEN(0.75),
+        COLLECT_POLLEN(0.53),
         UP(0.59),
 
-        COLLECT_FLOARE(0.52 );// era 0.55 dar nu mergea mereu,
+        COLLECT_FLOARE(0.55 );// era 0.55 dar nu mergea mereu,
         public double position;
 
         Mode(double position) {

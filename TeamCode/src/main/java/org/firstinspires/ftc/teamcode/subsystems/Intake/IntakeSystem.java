@@ -48,10 +48,10 @@ public class IntakeSystem {
 
         LinkedHashMap<BooleanSupplier, Command> cases = new LinkedHashMap<>();
         cases.put(() -> intakestate == 0, mode(0, 0, Tavalug.Mode.UP));
-        cases.put(() -> intakestate == 1, mode(1, 1, Tavalug.Mode.COLLECT_FLOARE));
-        cases.put(() -> intakestate == 2, mode(0.6, 1, Tavalug.Mode.COLLECT_FLOARE));
+        cases.put(() -> intakestate == 1, mode(1, 1, Tavalug.Mode.COLLECT_POLLEN));
+        cases.put(() -> intakestate == 2, mode(0, 1, Tavalug.Mode.COLLECT_POLLEN));
         cases.put(() -> intakestate == 3, mode(1, 1, Tavalug.Mode.COLLECT_FLOARE));                    //aicia e cv
-        cases.put(() -> intakestate == 4, mode(Intake.out, 0, Tavalug.Mode.COLLECT_FLOARE));
+        cases.put(() -> intakestate == 4, mode(Intake.out, 0, Tavalug.Mode.COLLECT_POLLEN));
         applyMode = branch(cases);
     }
 
@@ -68,7 +68,8 @@ public class IntakeSystem {
         if (intakestate == this.intakestate) return;
         this.intakestate = intakestate;
         if (intakestate == 0) apply(0, 0, Tavalug.Mode.UP);
-        else if (intakestate == 1 || intakestate == 3) apply(1, 1, Tavalug.Mode.COLLECT_FLOARE);
+        else if (intakestate == 1) apply(1, 1, Tavalug.Mode.COLLECT_POLLEN);
+        else if (intakestate == 3) apply(1, 1, Tavalug.Mode.COLLECT_FLOARE); // flower down
         else if (intakestate == 2) {
             if (SHOOT_TRANSFER_PID) applyShoot(SHOOT_INTAKE_POWER, SHOOT_TAVALUG);
             else apply(SHOOT_INTAKE_POWER, SHOOT_TRANSFER_POWER, SHOOT_TAVALUG);

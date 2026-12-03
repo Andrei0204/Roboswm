@@ -38,15 +38,12 @@ public final class ShotTable {
     private static final TreeMap<Double, Shot> TABLE = new TreeMap<>();
 
     static {
-
-
-        // Old points (tuned before the new launcher). Temporary until the new ones are saved
-        // from Tele (gamepad 2 X). Hood 0.42 is clamped to Pivot.MIN = 0.43.
-//        add(50.6, 2370, 0.42);
-//        add(46, 2370, 0.42);
-        add(40, 2340, 0.434);
-//        add(35, 2340, 0.474);
-//        add(41.9, 2320, 0.435); // single-point setup; 2320 sits oddly between 2340 and 2370
+        add(55.6, 2380, 0.445);
+        add(50.6, 2390, 0.45);
+        add(46, 2340, 0.45);
+        add(40, 2340, 0.455);
+//        add(41.9, 2320, 0.435);
+        add(35, 2340, 0.474);
 
 //        add(34, 2450, 0.49);
     }

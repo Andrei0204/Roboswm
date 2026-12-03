@@ -159,8 +159,10 @@ public class Tele extends CommandOpMode {
         lastFlowerBtn = flowerBtn;
 
         // Intake runs while right bumper is held (left bumper = reverse) OR while a shot is feeding.
+        // Flower down -> state 3 (flower collect), flower up -> state 1.
         // Set directly every loop, so shooting can never block or override it.
-        is.set(LaunchCommand.intakeState(feed, gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0));
+        double collect = r.f.getMode() == Flower.Mode.DOWN ? 3 : 1;
+        is.set(LaunchCommand.intakeState(feed, gamepad1.right_bumper ? collect : gamepad1.left_bumper ? 4 : 0));
 
         // ---- Gamepad 2: shot trims + saving good table points ----
         if (gamepad2.dpadUpWasPressed()) RPM_TRIM += RPM_TRIM_STEP;
@@ -295,6 +297,10 @@ public class Tele extends CommandOpMode {
         telemetry.addData("last shot: balls / end", "%d / %s", LaunchCommand.lastBalls, LaunchCommand.lastEnd);
         telemetry.addData("last shot: rpm err per ball", LaunchCommand.lastBallErr);
         telemetry.addData("last shot: recover ms", LaunchCommand.lastRecoverMs);
+        telemetry.addData("last shot: lowest battery", "%.2f V", LaunchCommand.lastMinVolts);
+        telemetry.addData("hold / headroom volts", "%.2f / %.2f V%s",
+                r.l.getHoldVolts(), r.l.getHeadroomVolts(),
+                r.l.isBatteryLow() ? "  !!! BATTERY TOO LOW - balls 2-4 will be weak" : "");
         telemetry.addData("loop ms", "%.1f", loopMs);
         // Plain numbers so FTC Dashboard can graph them (Graph tab).
         telemetry.addData("g_rpm", r.l.getRPM());
