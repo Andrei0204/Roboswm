@@ -241,21 +241,6 @@ public class Tele extends CommandOpMode {
         double headingDeg = robopose == null ? Double.NaN : Math.toDegrees(robopose.heading());
         boolean clamped = distance < ShotTable.minDistance() || distance > ShotTable.maxDistance();
 
-        // ===== SHOT LOG (one CSV row per shot, copy it all after the match) =====
-        shotLogTelemetry();
-        if (!FULL_TELEMETRY) {
-            telemetry.addData("live", "dist %.1f in | tgt %.0f rpm | rpm %.0f/%.0f | %.2f V | trim %+.0f/%+.3f",
-                    distance, flywheelspeed, r.l.getRPM(), r.l.getSmoothRPM(), r.l.getVoltage(), RPM_TRIM, HOOD_TRIM);
-            telemetry.update();
-            return;
-        }
-
-        // ===== DRIVER TRIM (gamepad 2) =====
-        telemetry.addLine("=== TRIM (gp2: dpad up/down rpm, right/left hood, A reset, X save) ===");
-        telemetry.addData("trim rpm / hood", "%+.0f / %+.3f", RPM_TRIM, HOOD_TRIM);
-        telemetry.addData("shot now", "%.1f in -> %.0f rpm, hood %.3f", distance, flywheelspeed, anglepivot);
-        for (int i = 0; i < savedPoints.size(); i++) telemetry.addData("saved " + (i + 1), savedPoints.get(i));
-
         // ===== TRANSFER =====
         telemetry.addLine("=== TRANSFER ===");
         telemetry.addData("transfer speed", "%.0f ticks/s", r.tr.getVelocity());
@@ -267,7 +252,6 @@ public class Tele extends CommandOpMode {
         telemetry.addLine("=== GOAL ===");
         telemetry.addData("goal", "%s %s  (%.1f, %.1f)", alliance, goalName(),
                 Goal == null ? Double.NaN : Goal.x(), Goal == null ? Double.NaN : Goal.y());
-
         telemetry.addData("switches", switchCount);
 
         // ===== POSE (odometry) =====
@@ -278,6 +262,8 @@ public class Tele extends CommandOpMode {
         telemetry.addData("turret pivot x,y", "%.1f, %.1f", turpose == null ? Double.NaN : turpose.x(),
                 turpose == null ? Double.NaN : turpose.y());
         telemetry.addData("auto end pose", OpModeStorage.autonomousEndPose);
+        telemetry.addData("DIST robot -> goal (in)", "%.1f  (robot center)",
+                (robopose == null || Goal == null) ? Double.NaN : Math.hypot(Goal.x() - robopose.x(), Goal.y() - robopose.y()));
 
         // ===== TURRET =====
         telemetry.addLine("=== TURRET ===");
@@ -287,7 +273,7 @@ public class Tele extends CommandOpMode {
         telemetry.addData("turret error deg", "%.1f", turErr);
         telemetry.addData("turret at target", r.t.atTarget());
         telemetry.addData("side offset deg", "%+.1f  (robot x - goal x = %.1f)",
-                sideOffsetDeg(), robopose.x() - Goal.x());
+                sideOffsetDeg(), (robopose == null || Goal == null) ? Double.NaN : robopose.x() - Goal.x());
         telemetry.addData("WRAP>180 jumps", "%d  (last %.0f -> %.0f)", wrapCount, lastWrapFrom, lastWrapTo);
         telemetry.addData("ENCODER OUT OF +-180?", Math.abs(turDeg) > 180 ? "YES -> will unwind " + Math.round(turErr) + " deg" : "no");
         if (Math.abs(turErr) > 180)
@@ -301,28 +287,17 @@ public class Tele extends CommandOpMode {
         // ===== SHOT TABLE =====
         telemetry.addLine("=== SHOT ===");
         telemetry.addData("useShotTable", useShotTable);
+        telemetry.addData("DIST turret -> goal (in)", "%.1f", distance);
         telemetry.addData("distance in", "%.1f  (table %.1f..%.1f)", distance, ShotTable.minDistance(), ShotTable.maxDistance());
         telemetry.addData("TABLE CLAMPED?", clamped ? "YES - outside table, rpm/hood frozen" : "no");
         telemetry.addData("target rpm", "%.0f", flywheelspeed);
-        telemetry.addData("actual rpm (raw / smooth)", "%.0f / %.0f", r.l.getRPM(), r.l.getSmoothRPM());
-        telemetry.addData("rpm error", "%.0f  ready=%s", r.l.getTargetRPM() - r.l.getSmoothRPM(), r.l.isReady());
-        telemetry.addData("ripple / power / battery", "%.0f rpm / %.2f / %.2f V",
-                r.l.getRipple(), r.l.getPower(), r.l.getVoltage());
-        telemetry.addData("last shot: waited / at speed", "%d ms / %b",
-                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady);
-        telemetry.addData("last shot: balls / end", "%d / %s", LaunchCommand.lastBalls, LaunchCommand.lastEnd);
-        telemetry.addData("last shot: rpm err per ball", LaunchCommand.lastBallErr);
-        telemetry.addData("last shot: recover ms", LaunchCommand.lastRecoverMs);
-        telemetry.addData("last shot: lowest battery", "%.2f V", LaunchCommand.lastMinVolts);
-        telemetry.addData("hold / headroom volts", "%.2f / %.2f V%s",
-                r.l.getHoldVolts(), r.l.getHeadroomVolts(),
-                r.l.isBatteryLow() ? "  !!! BATTERY TOO LOW - balls 2-4 will be weak" : "");
-        telemetry.addData("loop ms", "%.1f", loopMs);
+        telemetry.addData("actual rpm", "%.0f", r.l.getRPM());
+        telemetry.addData("rpm error", "%.0f  atSpeed=%s", flywheelspeed - r.l.getRPM(), r.l.atSpeed());
+        telemetry.addData("hood target / actual", "%.3f / %.3f", anglepivot, r.p.getPos());
         // Plain numbers so FTC Dashboard can graph them (Graph tab).
         telemetry.addData("g_rpm", r.l.getRPM());
         telemetry.addData("g_rpm_smooth", r.l.getSmoothRPM());
         telemetry.addData("g_target", r.l.getTargetRPM());
-        telemetry.addData("hood target / actual", "%.3f / %.3f", anglepivot, r.p.getPos());
 
         // ===== OTHER =====
         telemetry.addLine("=== OTHER ===");

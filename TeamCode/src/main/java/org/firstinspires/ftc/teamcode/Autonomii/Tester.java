@@ -119,7 +119,7 @@ public class Tester extends CommandOpMode {
                 waitMs(800),
                 auto.launch(),
                 auto.r.f.setModeC(Flower.Mode.DOWN),
-                auto.intake(1),
+                auto.intake(3),
                 waitMs(100),
                 follow(follower,path3()),
                 waitMs(1500),

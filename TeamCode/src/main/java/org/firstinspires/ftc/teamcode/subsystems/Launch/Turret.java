@@ -25,7 +25,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
  */
 @Config
 public class Turret {
-    public static double kP = 0.008;
+    public static double kP = 0.011;
     public static double kI = 0.003;
     public static double kD = 0.0004;
 
@@ -69,6 +69,7 @@ public class Turret {
         // Not reset here on purpose: the angle carries over from auto to teleop.
         encoder = hardwareMap.get(DcMotorEx.class, "FR");
         encoder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
     }
 
     public void resetEncoder() {

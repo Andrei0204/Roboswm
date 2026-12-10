@@ -38,12 +38,12 @@ public final class ShotTable {
     private static final TreeMap<Double, Shot> TABLE = new TreeMap<>();
 
     static {
-        add(55.6, 2380, 0.445);
-        add(50.6, 2390, 0.45);
-        add(46, 2340, 0.45);
-        add(40, 2340, 0.455);
+        add(55.6, 2440, 0.42);//2380
+        add(50.6, 2440, 0.42);//2390
+        add(46, 2440, 0.43);//2340
+        add(40, 2440, 0.45);//2340
 //        add(41.9, 2320, 0.435);
-        add(35, 2340, 0.474);
+        //add(35, 2340, 0.474);//2340
 
 //        add(34, 2450, 0.49);
     }

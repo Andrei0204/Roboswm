@@ -35,7 +35,7 @@ public class tiltRed2 extends CommandOpMode {
     // Poses
     private final Pose startPose = poseFactory.of(58.4, 4.3, 180);
     private final Pose path1 = poseFactory.of(15, 4.75, 180);
-    private final Pose point2 = poseFactory.of(50, 115, 70);
+    private final Pose point2 = poseFactory.of(50, 116, 70);
     private final Pose point2Control1 = poseFactory.of(25, 87.75, 0);
     private final Pose point3 = poseFactory.of(50, 123, 90);
      private final Pose iesitfloare = poseFactory.of(50.1693, 115.9553, 91.3769);
@@ -106,6 +106,8 @@ public class tiltRed2 extends CommandOpMode {
         auto.update(follower.pose());
         Scheduler.execute();
         follower.update();
+        telemetry.addData("turrey", auto.r.t.getRawAngleDegrees());
+        telemetry.update();
     }
 
     @Override
@@ -143,19 +145,21 @@ public class tiltRed2 extends CommandOpMode {
                 waitMs(800),
                 auto.launch(),
                 auto.r.f.setModeC(Flower.Mode.DOWN),
-                auto.intake(1),
-                waitMs(100),
-                follow(follower,path3()),
+                auto.intake(5),
+                auto.intake(3),
+                waitMs(400),
+                follow(follower,path3()).raceWith(waitMs(800)),
                 waitMs(1500),
                 auto.launch(),
                 follow(follower,iesfloare()),
                 follow(follower, floareb()).with(waitUntil(() -> follower.pose().y() < 100).then( auto.r.f.setModeC(Flower.Mode.UP))),
                 auto.r.f.setModeC(Flower.Mode.DOWN),
-                auto.intake(1),
-                follow(follower,colectfloare()),
+                auto.intake(3),
+                waitMs(400),
+                follow(follower,colectfloare()).raceWith(waitMs(2000)),
                 waitMs(1500),
-                auto.intake(0),
-                follow(follower,iesifloare2()),
+                auto.intake(5),
+                follow(follower,iesifloare2()).raceWith(waitMs(2000)),
                 auto.r.f.setModeC(Flower.Mode.UP),
                 follow(follower,salutaruncam()),
                 waitMs(1600),

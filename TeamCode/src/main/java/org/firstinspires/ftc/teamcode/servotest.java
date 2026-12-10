@@ -5,6 +5,7 @@ import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.Servo;
 
 @Config
@@ -18,7 +19,7 @@ public class servotest extends LinearOpMode {
     @Override
     public void runOpMode() {
 
-        hoodp = hardwareMap.get(Servo.class, "flowers");
+        hoodp = hardwareMap.get(Servo.class, "gatep");
 
         FtcDashboard dashboard = FtcDashboard.getInstance();
 
