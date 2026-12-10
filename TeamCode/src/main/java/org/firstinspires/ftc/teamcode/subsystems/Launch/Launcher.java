@@ -11,7 +11,12 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 /**
- * Flywheel (690 g). Call tester() once per loop.
+ * Flywheel (690 g), driven by two motors. Call tester() once per loop.
+ *
+ * TWO MOTORS: both turn the same flywheel, so they always get the same power. The speed is
+ * read from "launcherp" only (they are mechanically linked, so both turn at the same speed);
+ * the second motor does not need an encoder cable.
+ * kV, kS and kP below were measured with ONE motor: calibrate them again.
  *
  * MEASUREMENT
  *  - rawRpm: hub velocity. The hub measures it itself, so it has no timing error from our loop,
@@ -53,7 +58,7 @@ public class Launcher {
 
     public static double NOMINAL_VOLTAGE = 12;
     /**
-     * Most voltage the motor ever gets (power capped at MAX_VOLTS / battery). Full power after a
+     * Most voltage the motors ever get (power capped at MAX_VOLTS / battery). Full power after a
      * ball is then the same on a 13 V and a 12 V battery, so the balls after the first leave the
      * same way on any charge. 0 = no cap (full battery voltage).
      */
@@ -77,7 +82,7 @@ public class Launcher {
     private static final double TICKS_PER_REV = 28;
     private static final double GEAR = 0.5; // wheel rev per motor rev
 
-    private final DcMotorEx motor;
+    private final DcMotorEx motor, motor2;
     private final VoltageSensor battery;
 
     private double target = 0;
@@ -107,6 +112,13 @@ public class Launcher {
         motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+        // Same direction as the first motor. If they fight each other (flywheel barely moves,
+        // motors get hot), change this one to FORWARD.
+        motor2 = hardwareMap.get(DcMotorEx.class, "launcherp2");
+        motor2.setDirection(DcMotorSimple.Direction.REVERSE);
+        motor2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        motor2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
         battery = hardwareMap.voltageSensor.iterator().hasNext()
                 ? hardwareMap.voltageSensor.iterator().next() : null;
@@ -156,13 +168,13 @@ public class Launcher {
         return voltage;
     }
 
-    /** Volts the motor needs to just hold the target speed (feedforward, no ball). */
+    /** Volts the motors need to just hold the target speed (feedforward, no ball). */
     public double getHoldVolts() {
         return target <= 0 ? 0 : (kS + kV * target) * NOMINAL_VOLTAGE;
     }
 
     /**
-     * Volts the motor can get above what holding the target needs: this is all that spins the
+     * Volts the motors can get above what holding the target needs: this is all that spins the
      * flywheel back up after a ball. Small = the balls after the first leave slower.
      */
     public double getHeadroomVolts() {
@@ -282,6 +294,7 @@ public class Launcher {
     private void setPower(double p) {
         lastPower = p;
         motor.setPower(p);
+        motor2.setPower(p);
     }
 
     private void measure(long now) {
