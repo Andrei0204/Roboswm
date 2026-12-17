@@ -14,11 +14,21 @@ import java.util.function.BooleanSupplier;
 
 @Config
 public class IntakeSystem {
-    /** While a shot is feeding (state 2). */
+    /**
+     * true (default): while shooting (state 2) and packing (state 6) the intake AND the transfer run
+     * at the SAME plate RPM, so the 4 plates (2 on the intake, 2 on the transfer) push every ball
+     * the same way. false = the old fixed powers below.
+     */
+    public static boolean FEED_USE_RPM = true;
+    /**
+     * Plate RPM of all 4 plates while shooting. 11.7 = the old transfer PID target (1600 ticks/s,
+     * which gave the tightest grouping) assuming the placeholder 8192 ticks/rev: re-check after Feed Tune.
+     */
+    public static double SHOOT_RPM = 11.7;
+    /** Plate RPM while packing the balls against the closed gate (only if LaunchCommand.PACK_MS > 0). */
+    public static double PACK_RPM = 4;
+    /** Old fixed powers, used when FEED_USE_RPM = false. */
     public static double SHOOT_INTAKE_POWER = 0.9;
-    /** true = transfer on its velocity PID. false (default) = fixed power SHOOT_TRANSFER_POWER. */
-    public static boolean SHOOT_TRANSFER_PID = false;
-    /** Transfer power while shooting (the value the robot used before the PID). */
     public static double SHOOT_TRANSFER_POWER = 1;
     /** Intake servo position while shooting (state 2) and between balls (state 5). */
     public static Tavalug.Mode SHOOT_TAVALUG = Tavalug.Mode.INIT;
@@ -72,11 +82,14 @@ public class IntakeSystem {
         else if (intakestate == 1) apply(1, 1, Tavalug.Mode.COLLECT_POLLEN);
         else if (intakestate == 3) apply(1, 1, Tavalug.Mode.COLLECT_FLOARE); // flower down
         else if (intakestate == 2) {
-            if (SHOOT_TRANSFER_PID) applyShoot(SHOOT_INTAKE_POWER, SHOOT_TAVALUG);
+            if (FEED_USE_RPM) applyRpm(SHOOT_RPM, SHOOT_TAVALUG);
             else apply(SHOOT_INTAKE_POWER, SHOOT_TRANSFER_POWER, SHOOT_TAVALUG);
         }
         else if (intakestate == 5) apply(PAUSE_INTAKE_POWER, PAUSE_TRANSFER_POWER, SHOOT_TAVALUG);
-        else if (intakestate == 6) apply(PACK_INTAKE_POWER, PACK_TRANSFER_POWER, SHOOT_TAVALUG);
+        else if (intakestate == 6) {
+            if (FEED_USE_RPM) applyRpm(PACK_RPM, SHOOT_TAVALUG);
+            else apply(PACK_INTAKE_POWER, PACK_TRANSFER_POWER, SHOOT_TAVALUG);
+        }
         else if (intakestate == 4) apply(Intake.out, 0, Tavalug.Mode.COLLECT_FLOARE);
     }
 
@@ -86,15 +99,16 @@ public class IntakeSystem {
         tavalug.setMode(tav);
     }
 
-    /** Shooting: transfer runs on the encoder velocity PID instead of fixed power. */
-    private void applyShoot(double intakePower, Tavalug.Mode tav) {
-        intake.set(intakePower);
-        transfer.shoot();
+    /** Intake and transfer at the same plate RPM (velocity control on both). */
+    private void applyRpm(double plateRpm, Tavalug.Mode tav) {
+        intake.setRpm(plateRpm);
+        transfer.setRpm(plateRpm);
         tavalug.setMode(tav);
     }
 
-    /** Call every loop: runs the transfer PID (no-op unless shooting). */
+    /** Call every loop: measures both speeds and runs their velocity control when it is on. */
     public void updatePid() {
+        intake.update();
         transfer.update();
     }
 

@@ -29,34 +29,67 @@ public class Turret {
 
     public static double TOLERANCE_DEG = 5;
 
-    // Allowed turret range. The turret is never commanded outside it.
+    // Allowed turret range (cables / hard stops). The turret is never commanded outside it.
+    // The servo range (servoMinDeg()..servoMaxDeg(), -185..185 with 370 and center 0.5) is
+    // ALSO applied on top, so a target the servos can't physically reach is never accepted
+    // (before, MAX_DEG was 200 but the servos stop at 185: 185..200 was silently clamped).
     public static double MIN_DEG = -170;
-    public static double MAX_DEG = 200;
+    public static double MAX_DEG = 185;
 
     // Encoder ticks per turret degree = 8192 ticks/rev * 2.923 encoder revs per turret rev / 360.
     public static double TICKS_PER_DEG = 8192 * 2.923 / 360.0;
 
+    /**
+     * false (default): NO external encoder. The angle is ESTIMATED: it moves toward the target at
+     * SERVO_SPEED_DEG_S (servos are position servos, they get there on their own).
+     * true: the angle is read from the encoder on the "FR" port, like before.
+     * Read once when the OpMode starts (constructor).
+     */
+    public static boolean USE_ENCODER = false;
+    /**
+     * Turret speed the servos reach, deg/s (only used without encoder). Too HIGH = shots fire
+     * before the turret arrives; too LOW = shots wait longer than needed. Tune: give a 180 deg
+     * turn, time how long it takes by eye (video), speed = 180 / seconds.
+     */
+    public static double SERVO_SPEED_DEG_S = 400;
+
     private final Servo servo1, servo2;
-    private final DcMotorEx encoder;
+    private final DcMotorEx encoder; // null without encoder
+    private final boolean useEncoder;
 
     private double target = 0;
     private boolean enabled = false; // stays unpowered until a target is set
 
+    // Estimate (no encoder).
+    private double estimate = 0, estimateRate = 0;
+    private long lastNs = 0;
+
     public Turret(HardwareMap hardwareMap) {
         servo1 = hardwareMap.get(Servo.class, "turp");
         servo2 = hardwareMap.get(Servo.class, "turp2");
-        // Not reset here on purpose: the angle carries over from auto to teleop.
-        encoder = hardwareMap.get(DcMotorEx.class, "FR");
-        encoder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        useEncoder = USE_ENCODER;
+        if (useEncoder) {
+            // Not reset here on purpose: the angle carries over from auto to teleop.
+            encoder = hardwareMap.get(DcMotorEx.class, "FR");
+            encoder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        } else {
+            encoder = null;
+        }
+    }
 
+    public boolean hasEncoder() {
+        return useEncoder;
     }
 
     public void resetEncoder() {
+        if (!useEncoder) return;
         encoder.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         encoder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
+    /** Turret angle: from the encoder, or the estimate when there is no encoder. */
     public double getRawAngleDegrees() {
+        if (!useEncoder) return estimate;
         return encoder.getCurrentPosition() / TICKS_PER_DEG;
     }
 
@@ -69,18 +102,39 @@ public class Turret {
     /**
      * Fits an angle into [MIN_DEG, MAX_DEG]. First tries the same direction shifted by
      * a full turn (e.g. 120 -> -240), since that points the turret the same way.
-     * If no equivalent fits (the 80..90 gap), it stops at the nearest limit.
+     * If no equivalent fits (the gap between the limits), it stops at the nearest limit.
      */
     private static double limit(double degrees) {
+        double lo = Math.max(MIN_DEG, servoMinDeg());
+        double hi = Math.min(MAX_DEG, servoMaxDeg());
         double a = degrees;
-        while (a > MAX_DEG) a -= 360;
-        while (a < MIN_DEG) a += 360;
-        if (a <= MAX_DEG) return a;
+        while (a > hi) a -= 360;
+        while (a < lo) a += 360;
+        if (a <= hi) return a;
 
         // Unreachable direction: go to whichever limit is closer (angle-wise).
-        double toMax = Math.abs(wrap180(a - MAX_DEG));
-        double toMin = Math.abs(wrap180(a - MIN_DEG));
-        return toMax <= toMin ? MAX_DEG : MIN_DEG;
+        double toMax = Math.abs(wrap180(a - hi));
+        double toMin = Math.abs(wrap180(a - lo));
+        return toMax <= toMin ? hi : lo;
+    }
+
+    /** Lowest turret angle the servos can reach (servo position 0 or 1, depending on REVERSED). */
+    public static double servoMinDeg() {
+        return REVERSED ? -(1 - SERVO_CENTER) * DEG_PER_SERVO_RANGE : -SERVO_CENTER * DEG_PER_SERVO_RANGE;
+    }
+
+    /** Highest turret angle the servos can reach. */
+    public static double servoMaxDeg() {
+        return REVERSED ? SERVO_CENTER * DEG_PER_SERVO_RANGE : (1 - SERVO_CENTER) * DEG_PER_SERVO_RANGE;
+    }
+
+    /** Sends a raw servo position to both servos (calibration only; turns off normal control). */
+    public void setRawServo(double position) {
+        enabled = false;
+        lastNs = 0;
+        position = clamp(position, 0, 1);
+        servo1.setPosition(position);
+        servo2.setPosition(position);
     }
 
     private static double wrap180(double d) {
@@ -95,6 +149,7 @@ public class Turret {
 
     /** Turret speed in deg/s, from the encoder. */
     public double getVelocityDegPerSec() {
+        if (!useEncoder) return estimateRate;
         return encoder.getVelocity() / TICKS_PER_DEG;
     }
 
@@ -112,6 +167,15 @@ public class Turret {
 
     private void update() {
         if (!enabled) return; // no setPosition yet, so the servos don't move on init
+
+        // Estimated angle: moves toward the target at the servo speed.
+        long now = System.nanoTime();
+        double dt = lastNs == 0 ? 0 : Math.min((now - lastNs) / 1e9, 0.1);
+        lastNs = now;
+        double step = SERVO_SPEED_DEG_S * dt;
+        double before = estimate;
+        estimate += Math.max(-step, Math.min(step, target - estimate));
+        estimateRate = dt > 0 ? (estimate - before) / dt : 0;
 
         double offset = target / DEG_PER_SERVO_RANGE;
         double position = clamp(SERVO_CENTER + (REVERSED ? -offset : offset), 0, 1);

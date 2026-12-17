@@ -159,7 +159,7 @@ public class LauncherTestTele extends CommandOpMode {
         telemetry.addData("kV suggested", Double.isNaN(kvSug) ? "- (not steady / maxed out)" : String.format("%.6f", kvSug));
 
         telemetry.addLine("=== TRANSFER ===");
-        telemetry.addData("velocity / target", "%.0f / %.0f ticks/s", r.tr.getVelocity(), Transfer.targetVelocity);
+        telemetry.addData("velocity / target", "%.1f / %.1f plate rpm", r.tr.getVelocity(), r.tr.getTargetRpm());
         telemetry.addData("power / PID on", "%.2f / %b", r.tr.getPower(), r.tr.isShooting());
 
         telemetry.addLine("=== LAST SHOT ===");
@@ -181,7 +181,7 @@ public class LauncherTestTele extends CommandOpMode {
         telemetry.addData("rpm_target", r.l.getTargetRPM());
         telemetry.addData("power_x1000", r.l.getPower() * 1000);
         telemetry.addData("transfer_vel", r.tr.getVelocity());
-        telemetry.addData("transfer_target", r.tr.isShooting() ? Transfer.targetVelocity : 0);
+        telemetry.addData("transfer_target", r.tr.isShooting() ? r.tr.getTargetRpm() : 0);
         telemetry.update();
     }
 

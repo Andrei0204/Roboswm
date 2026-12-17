@@ -126,11 +126,13 @@ public class Tele extends CommandOpMode {
 
     @Override
     public void loop() {
+        // Update the localizer FIRST, so the turret aims with this loop's pose, not the last one.
+        follower.update();
         robopose = follower.pose();
+        updateRobotSpeed();
         turpose = getTurretPose(robopose);
         autoSwitchGoal();
 
-        follower.update();
         Scheduler.execute(); 
 
         teleopdrive();
@@ -243,10 +245,10 @@ public class Tele extends CommandOpMode {
 
         // ===== TRANSFER =====
         telemetry.addLine("=== TRANSFER ===");
-        telemetry.addData("transfer speed", "%.0f ticks/s", r.tr.getVelocity());
-        telemetry.addData("transfer target", r.tr.isShooting()
-                ? String.format("%.0f ticks/s", org.firstinspires.ftc.teamcode.subsystems.Intake.Transfer.targetVelocity)
-                : "off (PID inactive)");
+        telemetry.addData("plates rpm  transfer / intake", "%.1f / %.1f   target %.1f",
+                r.tr.getVelocity(), r.i.getRpm(), r.tr.getTargetRpm());
+        telemetry.addData("plates power transfer / intake", "%.2f / %.2f%s", r.tr.getPower(), r.i.getPower(),
+                org.firstinspires.ftc.teamcode.subsystems.Intake.Intake.isCalibrated() ? "" : "   (INTAKE NOT CALIBRATED -> fixed power)");
 
         // ===== GOAL =====
         telemetry.addLine("=== GOAL ===");
@@ -269,9 +271,13 @@ public class Tele extends CommandOpMode {
         telemetry.addLine("=== TURRET ===");
         telemetry.addData("field bearing to goal deg", "%.1f", bearingDeg);
         telemetry.addData("cmd = bearing - heading (wrapped)", "%.1f", cmdDeg);
-        telemetry.addData("turret actual deg (encoder)", "%.1f", turDeg);
+        telemetry.addData(r.t.hasEncoder() ? "turret actual deg (encoder)" : "turret deg (ESTIMATED, no encoder)", "%.1f", turDeg);
         telemetry.addData("turret error deg", "%.1f", turErr);
         telemetry.addData("turret at target", r.t.atTarget());
+        telemetry.addData("AIM READY (shot allowed)", "%s  speed %.1f in/s  turn %.0f deg/s",
+                aimReady(), robotSpeed, Math.toDegrees(headingRate));
+        telemetry.addData("last shot: flywheel ok / aim ok / waited", "%s / %s / %d ms",
+                LaunchCommand.lastWasReady, LaunchCommand.lastAimOk, LaunchCommand.lastWaitMs);
         telemetry.addData("side offset deg", "%+.1f  (robot x - goal x = %.1f)",
                 sideOffsetDeg(), (robopose == null || Goal == null) ? Double.NaN : robopose.x() - Goal.x());
         telemetry.addData("WRAP>180 jumps", "%d  (last %.0f -> %.0f)", wrapCount, lastWrapFrom, lastWrapTo);
@@ -559,8 +565,58 @@ public class Tele extends CommandOpMode {
      * driven from loop() via feed.
      */
     private Command launch() {
-        return LaunchCommand.create(r.l, r.g, f -> feed = f);
+        return LaunchCommand.create(r.l, r.g, f -> feed = f, this::aimReady);
     }
+
+    // ---- Aim check before a shot ----
+    /** When true, a shot waits (up to LaunchCommand.READY_TIMEOUT_MS) until aimReady(). */
+    public static boolean WAIT_FOR_AIM = true;
+    /** Robot speed / turn rate allowed while shooting. Above this the shot waits. */
+    public static double MAX_SHOOT_SPEED_IN_S = 6, MAX_SHOOT_TURN_DEG_S = 40;
+
+    /** Turret on target (encoder) and the robot almost still. */
+    boolean aimReady() {
+        if (!WAIT_FOR_AIM) return true;
+        return r.t.atTarget()
+                && robotSpeed < MAX_SHOOT_SPEED_IN_S
+                && Math.abs(Math.toDegrees(headingRate)) < MAX_SHOOT_TURN_DEG_S;
+    }
+
+    // ---- Robot speed, measured from the pose (no follower velocity API needed) ----
+    /** Filter for speed / turn rate: 0..1, higher = follows faster but noisier. */
+    public static double SPEED_FILTER = 0.4;
+    double robotSpeed = 0;     // in/s
+    double headingRate = 0;    // rad/s, CCW positive
+    Pose lastPose = null;
+    long lastPoseNs = 0;
+
+    void updateRobotSpeed() {
+        long now = System.nanoTime();
+        if (lastPose != null && robopose != null) {
+            double dt = (now - lastPoseNs) / 1e9;
+            if (dt > 0.001 && dt < 0.2) {
+                double v = Math.hypot(robopose.x() - lastPose.x(), robopose.y() - lastPose.y()) / dt;
+                double w = wrapRad(robopose.heading() - lastPose.heading()) / dt;
+                robotSpeed += SPEED_FILTER * (v - robotSpeed);
+                headingRate += SPEED_FILTER * (w - headingRate);
+            }
+        }
+        lastPose = robopose;
+        lastPoseNs = now;
+    }
+
+    static double wrapRad(double a) {
+        while (a > Math.PI) a -= 2 * Math.PI;
+        while (a < -Math.PI) a += 2 * Math.PI;
+        return a;
+    }
+
+    /**
+     * Turret lead while turning: aim for the heading the robot WILL have in this many seconds
+     * (servo travel + loop delay). 0 = off. Turn in place: if the turret lags behind the goal,
+     * raise it; if it gets ahead of the goal, lower it. Typical 0.05..0.15.
+     */
+    public static double TURRET_LEAD_S = 0.08;
     /**
      * Sets flywheel RPM + hood from the distance to the goal when useShotTable is on.
      */
@@ -611,7 +667,8 @@ public class Tele extends CommandOpMode {
 
         anglenou = theta;
         // Turret angle relative to the robot: 0 = robot forward, CCW positive.
-        anglenorm = theta - robopose.heading();
+        // Uses the predicted heading so the turret does not lag behind while the robot turns.
+        anglenorm = theta - (robopose.heading() + headingRate * TURRET_LEAD_S);
 
         // Wrap to [-180, 180] degrees.
         while (anglenorm > Math.PI) anglenorm -= 2 * Math.PI;
