@@ -4,79 +4,100 @@ import static com.pedropathing.ivy.commands.Commands.infinite;
 
 import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.ivy.Command;
-import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.PwmControl;
+import com.qualcomm.robotcore.hardware.ServoImplEx;
 
 /**
- * Turret angle control for a continuous-rotation servo + external encoder.
+ * Turret angle control for two position servos geared together, + external encoder.
  *
- * power = kS * sign(error)            static / deadband compensation
- *       + kV * targetVelocity         feedforward, so it keeps up with a moving target (robot turning)
- *       + kP * error
- *       + kI * integral               only within I_ZONE_DEG, reset when error changes sign
- *       + kD * (targetVel - turretVel) damping from the encoder's own velocity (no derivative kick)
+ * Both servos mesh with the same pinion, so they always get the same position:
+ *     position = SERVO_CENTER + degrees / DEG_PER_SERVO_RANGE
  *
- * Inside DEADBAND_DEG the output is 0, so it parks instead of buzzing around the target.
- *
- * Why kS matters: a CR servo does nothing below roughly 0.03-0.06 power. Without kS, small
- * errors ask for less than that and the turret stops short of the target.
+ * The servos do the closed loop themselves. The encoder only reports the real angle
+ * (telemetry, atTarget, turret hold). Encoder zero must be the angle at SERVO_CENTER.
  */
 @Config
 public class Turret {
-    public static double kP = 0.008;
-    public static double kI = 0.003;
-    public static double kD = 0.0004;
-
-    // Smallest power that actually moves the turret. Tune: raise until a 1-2 deg move happens.
-    public static double kS =0;
-    // Power per deg/s of target motion. Tune while spinning the robot in place with auto-aim on.
-    public static double kV = 0.00031;
-
-    // Close enough: output 0 here so the servo parks instead of hunting.
-    public static double DEADBAND_DEG = 0.3;
-    // Integral only builds within this error.
-    public static double I_ZONE_DEG = 5;
-    public static double I_MAX_POWER = 0.15;
-    // Smoothing of the target velocity estimate (0..1, higher = less smoothing).
-    public static double TARGET_VEL_ALPHA = 0.3;
-
-    public static double MAX_POWER = 1.0;
+    // Servo position that points the turret at 0 deg (robot forward).
+    public static double SERVO_CENTER = 0.5;
+    // Turret degrees for a full servo move 0 -> 1. PLACEHOLDER: calibrate on the robot.
+    // Was 370 on the default 600-2400 us range; x 2000/1800 for the Axon 500-2500 us range.
+    public static double DEG_PER_SERVO_RANGE = 411;
+    // Flip if a positive angle turns the turret clockwise (it should be counter-clockwise).
+    public static boolean REVERSED = false;
 
     public static double TOLERANCE_DEG = 5;
 
-    // Allowed turret range. The turret is never commanded outside it.
+    // Allowed turret range (cables / hard stops). The turret is never commanded outside it.
+    // The servo range (servoMinDeg()..servoMaxDeg(), about -205..205 with 411 and center 0.5) is
+    // ALSO applied on top, so a target the servos can't physically reach is never accepted
+    // (before, MAX_DEG was 200 but the servos stop at 185: 185..200 was silently clamped).
     public static double MIN_DEG = -170;
-    public static double MAX_DEG = 200;
+    public static double MAX_DEG = 185;
 
     // Encoder ticks per turret degree = 8192 ticks/rev * 2.923 encoder revs per turret rev / 360.
     public static double TICKS_PER_DEG = 8192 * 2.923 / 360.0;
 
-    private final CRServo servo;
-    private final DcMotorEx encoder;
+    /**
+     * false (default): NO external encoder. The angle is ESTIMATED: it moves toward the target at
+     * SERVO_SPEED_DEG_S (servos are position servos, they get there on their own).
+     * true: the angle is read from the encoder on the "FR" port, like before.
+     * Read once when the OpMode starts (constructor).
+     */
+    public static boolean USE_ENCODER = false;
+    /**
+     * Turret speed the servos reach, deg/s (only used without encoder). Too HIGH = shots fire
+     * before the turret arrives; too LOW = shots wait longer than needed. Tune: give a 180 deg
+     * turn, time how long it takes by eye (video), speed = 180 / seconds.
+     */
+    public static double SERVO_SPEED_DEG_S = 400;
+
+    /** Axon Mini MK2 full PWM range, microseconds (FTC default is 600-2400). */
+    public static final double PWM_MIN_US = 500, PWM_MAX_US = 2500;
+
+    private final ServoImplEx servo1, servo2;
+    private final DcMotorEx encoder; // null without encoder
+    private final boolean useEncoder;
 
     private double target = 0;
     private boolean enabled = false; // stays unpowered until a target is set
-    private double integral = 0;
-    private double lastError = 0;
-    private long lastTime = 0;
-    private double lastTarget = Double.NaN;
-    private double targetVel = 0; // deg/s, filtered
+
+    // Estimate (no encoder).
+    private double estimate = 0, estimateRate = 0;
+    private long lastNs = 0;
 
     public Turret(HardwareMap hardwareMap) {
-        servo = hardwareMap.get(CRServo.class, "turp");
-        // Not reset here on purpose: the angle carries over from auto to teleop.
-        encoder = hardwareMap.get(DcMotorEx.class, "FR");
-        encoder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        servo1 = hardwareMap.get(ServoImplEx.class, "turp");
+        servo2 = hardwareMap.get(ServoImplEx.class, "turp2");
+        PwmControl.PwmRange axonRange = new PwmControl.PwmRange(PWM_MIN_US, PWM_MAX_US);
+        servo1.setPwmRange(axonRange);
+        servo2.setPwmRange(axonRange);
+        useEncoder = USE_ENCODER;
+        if (useEncoder) {
+            // Not reset here on purpose: the angle carries over from auto to teleop.
+            encoder = hardwareMap.get(DcMotorEx.class, "FR");
+            encoder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        } else {
+            encoder = null;
+        }
+    }
+
+    public boolean hasEncoder() {
+        return useEncoder;
     }
 
     public void resetEncoder() {
+        if (!useEncoder) return;
         encoder.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         encoder.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
+    /** Turret angle: from the encoder, or the estimate when there is no encoder. */
     public double getRawAngleDegrees() {
+        if (!useEncoder) return estimate;
         return encoder.getCurrentPosition() / TICKS_PER_DEG;
     }
 
@@ -89,18 +110,39 @@ public class Turret {
     /**
      * Fits an angle into [MIN_DEG, MAX_DEG]. First tries the same direction shifted by
      * a full turn (e.g. 120 -> -240), since that points the turret the same way.
-     * If no equivalent fits (the 80..90 gap), it stops at the nearest limit.
+     * If no equivalent fits (the gap between the limits), it stops at the nearest limit.
      */
     private static double limit(double degrees) {
+        double lo = Math.max(MIN_DEG, servoMinDeg());
+        double hi = Math.min(MAX_DEG, servoMaxDeg());
         double a = degrees;
-        while (a > MAX_DEG) a -= 360;
-        while (a < MIN_DEG) a += 360;
-        if (a <= MAX_DEG) return a;
+        while (a > hi) a -= 360;
+        while (a < lo) a += 360;
+        if (a <= hi) return a;
 
         // Unreachable direction: go to whichever limit is closer (angle-wise).
-        double toMax = Math.abs(wrap180(a - MAX_DEG));
-        double toMin = Math.abs(wrap180(a - MIN_DEG));
-        return toMax <= toMin ? MAX_DEG : MIN_DEG;
+        double toMax = Math.abs(wrap180(a - hi));
+        double toMin = Math.abs(wrap180(a - lo));
+        return toMax <= toMin ? hi : lo;
+    }
+
+    /** Lowest turret angle the servos can reach (servo position 0 or 1, depending on REVERSED). */
+    public static double servoMinDeg() {
+        return REVERSED ? -(1 - SERVO_CENTER) * DEG_PER_SERVO_RANGE : -SERVO_CENTER * DEG_PER_SERVO_RANGE;
+    }
+
+    /** Highest turret angle the servos can reach. */
+    public static double servoMaxDeg() {
+        return REVERSED ? SERVO_CENTER * DEG_PER_SERVO_RANGE : (1 - SERVO_CENTER) * DEG_PER_SERVO_RANGE;
+    }
+
+    /** Sends a raw servo position to both servos (calibration only; turns off normal control). */
+    public void setRawServo(double position) {
+        enabled = false;
+        lastNs = 0;
+        position = clamp(position, 0, 1);
+        servo1.setPosition(position);
+        servo2.setPosition(position);
     }
 
     private static double wrap180(double d) {
@@ -115,6 +157,7 @@ public class Turret {
 
     /** Turret speed in deg/s, from the encoder. */
     public double getVelocityDegPerSec() {
+        if (!useEncoder) return estimateRate;
         return encoder.getVelocity() / TICKS_PER_DEG;
     }
 
@@ -131,44 +174,21 @@ public class Turret {
     }
 
     private void update() {
-        if (!enabled) {
-            servo.setPower(0);
-            return;
-        }
+        if (!enabled) return; // no setPosition yet, so the servUSE_ENCODERos don't move on init
 
+        // Estimated angle: moves toward the target at the servo speed.
         long now = System.nanoTime();
-        double dt = lastTime == 0 ? 0.02 : clamp((now - lastTime) / 1e9, 1e-3, 0.1);
-        lastTime = now;
+        double dt = lastNs == 0 ? 0 : Math.min((now - lastNs) / 1e9, 0.1);
+        lastNs = now;
+        double step = SERVO_SPEED_DEG_S * dt;
+        double before = estimate;
+        estimate += Math.max(-step, Math.min(step, target - estimate));
+        estimateRate = dt > 0 ? (estimate - before) / dt : 0;
 
-        // How fast the target is moving (e.g. robot turning while auto-aiming).
-        double rawTargetVel = Double.isNaN(lastTarget) ? 0 : (target - lastTarget) / dt;
-        if (Math.abs(target - lastTarget) > 90) rawTargetVel = 0; // a jump (new goal / wrap), not motion
-        targetVel += TARGET_VEL_ALPHA * (rawTargetVel - targetVel);
-        lastTarget = target;
-
-        double error = target - getRawAngleDegrees();
-        double velocityError = targetVel - getVelocityDegPerSec();
-
-        // Integral: only near the target, and dropped when we cross it (stops slow overshoot/hunting).
-        if (Math.signum(error) != Math.signum(lastError)) integral = 0;
-        if (Math.abs(error) < I_ZONE_DEG && kI > 0) {
-            double maxIntegral = I_MAX_POWER / kI;
-            integral = clamp(integral + error * dt, -maxIntegral, maxIntegral);
-        }
-        lastError = error;
-
-        double power;
-        if (Math.abs(error) < DEADBAND_DEG && Math.abs(targetVel) < 1) {
-            // Parked on target and the target isn't moving: stop.
-            power = 0;
-        } else {
-            power = kP * error
-                    + kI * integral
-                    + kD * velocityError
-                    + kV * targetVel
-                    + kS * Math.signum(error);
-        }
-        servo.setPower(clamp(power, -MAX_POWER, MAX_POWER));
+        double offset = target / DEG_PER_SERVO_RANGE;
+        double position = clamp(SERVO_CENTER + (REVERSED ? -offset : offset), 0, 1);
+        servo1.setPosition(position);
+        servo2.setPosition(position);
     }
 
     private static double clamp(double v, double lo, double hi) {

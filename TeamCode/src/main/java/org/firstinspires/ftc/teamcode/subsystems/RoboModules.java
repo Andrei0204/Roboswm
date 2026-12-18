@@ -3,7 +3,6 @@ package org.firstinspires.ftc.teamcode.subsystems;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
-import org.firstinspires.ftc.teamcode.subsystems.Intake.BallSensor;
 import org.firstinspires.ftc.teamcode.subsystems.Intake.Flower;
 import org.firstinspires.ftc.teamcode.subsystems.Intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Intake.IntakeSystem;
@@ -25,7 +24,6 @@ public class RoboModules {
     public IntakeSystem is=null;
 
     public Flower f = null;
-    //public BallSensor bs = null;
     public Indicator led = null;
 
 
@@ -43,7 +41,6 @@ public class RoboModules {
         tav=new Tavalug(hardwareMap);
         is=new IntakeSystem(i, tr, tav);
         f=new Flower(hardwareMap);
-        //bs=new BallSensor(hardwareMap);
         led=new Indicator(hardwareMap);
     }
 }

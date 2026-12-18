@@ -1,6 +1,5 @@
 package org.firstinspires.ftc.teamcode;
 
-import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
 
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
@@ -163,10 +162,10 @@ public class ShooterTuneTele extends CommandOpMode {
         r.t.tester();
         r.l.tester();
         r.p.tester();
-       // r.bs.update();
 
         // Feeding a shot wins over the bumper; set directly so nothing can block it.
-        is.set(LaunchCommand.intakeState(feed, gamepad1.right_bumper ? 1 : 0));
+        if (shooting) is.set(IntakeSystem.State.SHOOT);
+        else is.set(gamepad1.right_bumper ? IntakeSystem.State.COLLECT : IntakeSystem.State.OFF);
         // The transfer runs on its velocity PID while shooting: it gets no power without this.
         is.updatePid();
     }
@@ -208,7 +207,7 @@ public class ShooterTuneTele extends CommandOpMode {
         }
 
         boolean trigger = gamepad1.right_trigger > 0.2;
-        if (trigger && !lastTrigger && feed == LaunchCommand.Feed.OFF) {
+        if (trigger && !lastTrigger && !shooting) {
             recordShot();
             Scheduler.schedule(launch());
         }
@@ -256,12 +255,22 @@ public class ShooterTuneTele extends CommandOpMode {
 
     // ------------------------------------------------------------------ commands
 
-    /** Set by LaunchCommand: FEED = push balls, HOLD = stopped between balls, OFF = bumper. */
-    private LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
+    /** True from gate open to gate close. update() puts the intake in SHOOT while it is true. */
+    private boolean shooting = false;
 
-    /** One press: gate open + continuous feed for LaunchCommand.LAUNCH_MS, then close. Same as Tele.launch(). */
+    /** Open gate + intake SHOOT, wait 400 ms, close gate. Same as Tele.launch(). */
     private Command launch() {
-        return LaunchCommand.create(r.l, r.g, f -> feed = f);
+        return sequential(
+                instant(() -> {
+                    r.g.setMode(Gate.Mode.OPEN);
+                    shooting = true;
+                }),
+                waitMs(400),
+                instant(() -> {
+                    r.g.setMode(Gate.Mode.CLOSE);
+                    shooting = false;
+                })
+        );
     }
 
     private boolean lastTrigger = false;
@@ -305,17 +314,9 @@ public class ShooterTuneTele extends CommandOpMode {
             double a = Math.atan2(dy, dx) - robotPose.heading();
             while (a > Math.PI) a -= 2 * Math.PI;
             while (a < -Math.PI) a += 2 * Math.PI;
-            turretTargetDeg = Math.toDegrees(a) + turretTrim + sideOffsetDeg();
+            turretTargetDeg = Math.toDegrees(a) + turretTrim;
         }
         r.t.setTargetDegrees(turretTargetDeg);
-    }
-
-    /** Same side correction as Tele.sideOffsetDeg(), using Tele's dashboard values. */
-    private double sideOffsetDeg() {
-        double dxGoal = robotPose.x() - goal.x();
-        if (dxGoal < -Tele.SIDE_X_THRESHOLD) return Tele.LEFT_SIDE_OFFSET_DEG;
-        if (dxGoal > Tele.SIDE_X_THRESHOLD) return Tele.RIGHT_SIDE_OFFSET_DEG;
-        return 0;
     }
 
     // ------------------------------------------------------------------ telemetry
@@ -328,10 +329,6 @@ public class ShooterTuneTele extends CommandOpMode {
         int g = rear ? 1 : 0;
 
         telemetry.addLine("---- AIM / TURRET ----");
-        telemetry.addData("last shot: waited / at speed", "%d ms / %b",
-                LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady);
-        telemetry.addData("last shot: balls / end", "%d / %s", LaunchCommand.lastBalls, LaunchCommand.lastEnd);
-        telemetry.addData("last shot: rpm err per ball", LaunchCommand.lastBallErr);
         telemetry.addData("Goal", "%s %s  (%.1f, %.1f)", alliance, rear ? "REAR" : "AUDIENCE", goal.x(), goal.y());
         telemetry.addData("Distance", "%.1f in", distance);
         telemetry.addData("Turret target", "%.1f deg  (%s)", turretTargetDeg, autoAim ? "AUTO-AIM" : "HOLD 0");
@@ -339,8 +336,6 @@ public class ShooterTuneTele extends CommandOpMode {
         telemetry.addData("Turret error", "%+.1f deg  %s", turretErr,
                 Math.abs(turretErr) < 2 ? "CENTERED" : (turretErr > 0 ? "<< needs +" : "needs - >>"));
         telemetry.addData("Turret on target", r.t.atTarget());
-        telemetry.addData("Side offset", "%+.1f deg  (robot x - goal x = %.1f)%s",
-                sideOffsetDeg(), robotPose.x() - goal.x(), autoAim ? "" : "  [not applied: HOLD 0]");
         telemetry.addData("Nudge x/y | trim", "%+.1f / %+.1f in | %+.1f deg  (%s step)",
                 nudgeX[g], nudgeY[g], turretTrim, aimFine ? "fine" : "coarse");
         telemetry.addData("GOAL LINE", "new Pose(%.1f, %.1f)", goal.x(), goal.y());

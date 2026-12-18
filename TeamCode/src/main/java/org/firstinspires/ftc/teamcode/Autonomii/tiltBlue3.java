@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.Autonomii;
 
+import org.firstinspires.ftc.teamcode.subsystems.Intake.IntakeSystem;
+
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 import static com.pedropathing.ivy.commands.Commands.instant;
@@ -147,15 +149,15 @@ public class tiltBlue3 extends CommandOpMode {
         return sequential(
                 waitMs(1800),
                 auto.launch(),
-                auto.intake(1),
+                auto.intake(IntakeSystem.State.COLLECT),
                 follow(follower, path1()),
                 instant(() -> auto.changegoal()),
                 waitMs(200),
-                follow(follower, path2()).with(waitUntil(() -> follower.pose().y() < 124).then(auto.intake(0))),
+                follow(follower, path2()).with(waitUntil(() -> follower.pose().y() < 124).then(auto.intake(IntakeSystem.State.OFF))),
                 waitMs(800),
                 auto.launch(),
                 auto.r.f.setModeC(Flower.Mode.DOWN),
-                auto.intake(1),
+                auto.intake(IntakeSystem.State.COLLECT),
                 waitMs(100),
                 follow(follower,path3()),
                 waitMs(1000),
@@ -163,19 +165,19 @@ public class tiltBlue3 extends CommandOpMode {
                 instant(() -> auto.changegoal()),
                 follow(follower,iesfloare()),
                 auto.r.f.setModeC(Flower.Mode.UP),
-                auto.intake(1),
+                auto.intake(IntakeSystem.State.COLLECT),
                 follow(follower,colectal()),
                 follow(follower,aruncaasta()),
                 waitMs(1000),
                 auto.launch(),
                 follow(follower,dutefloare2()),
                 auto.r.f.setModeC(Flower.Mode.DOWN),
-                auto.intake(1),
+                auto.intake(IntakeSystem.State.COLLECT),
                 follow(follower,iafloare()),
                 waitMs(1000),
                 follow(follower,iesifloareul()),
                 auto.r.f.setModeC(Flower.Mode.UP),
-                auto.intake(0),
+                auto.intake(IntakeSystem.State.OFF),
                 follow(follower,aruncaulrima()),
                 waitMs(600),
                 auto.launch(),

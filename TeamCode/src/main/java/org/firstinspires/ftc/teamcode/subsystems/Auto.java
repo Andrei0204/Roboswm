@@ -1,7 +1,5 @@
 package org.firstinspires.ftc.teamcode.subsystems;
 
-import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
-
 
 import static com.pedropathing.ivy.commands.Commands.instant;
 import static com.pedropathing.ivy.commands.Commands.waitMs;
@@ -72,10 +70,10 @@ public class Auto extends CommandOpMode {
     }
     /** Set by enable() at start(); until then update() only tracks the pose (init_loop). */
     private boolean enabled = false;
-    /** Set by LaunchCommand: FEED = shoot mode, HOLD = stopped between balls, OFF = routine's intake mode. */
-    LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
-    /** Intake mode the routine asked for; applied every loop unless a shot is feeding. */
-    private double desiredIntake = 0;
+    /** True from gate open to gate close. update() puts the intake in SHOOT while it is true. */
+    boolean shooting = false;
+    /** Intake mode the routine asked for; applied every loop unless shooting. */
+    private IntakeSystem.State desiredIntake = IntakeSystem.State.OFF;
 
     public void enable() {
         enabled = true;
@@ -92,29 +90,38 @@ public class Auto extends CommandOpMode {
         if (!enabled) return;
 
         r.p.setPos(anglepivot);
-        // RPM + hood are frozen from the press until the last ball is out: every ball, same shot.
-        if (feed == LaunchCommand.Feed.OFF) shootcalc();
+        // RPM + hood are frozen while the gate is open: every ball, same shot.
+        if (!shooting) shootcalc();
         r.l.updateshooting(flywheelspeed);
         turret();
         r.t.tester();
         r.l.tester();
         r.p.tester();
-        //r.bs.update();
         // Intake is set directly every loop, so shooting can never block or override it.
-        is.set(LaunchCommand.intakeState(feed, desiredIntake));
+        is.set(shooting ? IntakeSystem.State.SHOOT : desiredIntake);
     }
 
-    /** Selects the intake mode (0 off, 1 intake, 2 shoot, ...); applied by update() every loop. */
-    public CommandBuilder intake(double mode) {
+    /** Selects the intake state; applied by update() every loop. */
+    public CommandBuilder intake(IntakeSystem.State mode) {
         return sequential(instant(() -> desiredIntake = mode));
     }
     public void changegoal(){
         Goal=ShootingCalc.other(alliance,Goal);
     }
 
-    /** Same shooting sequence as Tele: open gate, feed continuously for LaunchCommand.LAUNCH_MS, close. */
+    /** Open gate + intake SHOOT, wait 400 ms, close gate. Same as Tele.launch(). */
     public Command launch() {
-        return LaunchCommand.create(r.l, r.g, f -> feed = f);
+        return sequential(
+                instant(() -> {
+                    r.g.setMode(Gate.Mode.OPEN);
+                    shooting = true;
+                }),
+                waitMs(400),
+                instant(() -> {
+                    r.g.setMode(Gate.Mode.CLOSE);
+                    shooting = false;
+                })
+        );
     }
     /**
      * Sets the flywheel RPM and hood angle by hand and turns the SpdhotTable lookup OFF,

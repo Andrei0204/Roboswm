@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.Autonomii;
 
+import org.firstinspires.ftc.teamcode.subsystems.Intake.IntakeSystem;
+
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 import static com.pedropathing.ivy.commands.Commands.instant;
@@ -135,15 +137,15 @@ public class tiltRed2 extends CommandOpMode {
         return sequential(
                 waitMs(2200),
                 auto.launch(),
-                auto.intake(1),
+                auto.intake(IntakeSystem.State.COLLECT),
                 follow(follower, path1()),
                 instant(() -> auto.changegoal()),
                 waitMs(200),
-                follow(follower, path2()).with(waitUntil(() -> follower.pose().y() > 20).then(auto.intake(0))),
+                follow(follower, path2()).with(waitUntil(() -> follower.pose().y() > 20).then(auto.intake(IntakeSystem.State.OFF))),
                 waitMs(800),
                 auto.launch(),
                 auto.r.f.setModeC(Flower.Mode.DOWN),
-                auto.intake(1),
+                auto.intake(IntakeSystem.State.COLLECT),
                 waitMs(100),
                 follow(follower,path3()),
                 waitMs(1500),
@@ -151,10 +153,10 @@ public class tiltRed2 extends CommandOpMode {
                 follow(follower,iesfloare()),
                 follow(follower, floareb()).with(waitUntil(() -> follower.pose().y() < 100).then( auto.r.f.setModeC(Flower.Mode.UP))),
                 auto.r.f.setModeC(Flower.Mode.DOWN),
-                auto.intake(1),
+                auto.intake(IntakeSystem.State.COLLECT),
                 follow(follower,colectfloare()),
                 waitMs(1500),
-                auto.intake(0),
+                auto.intake(IntakeSystem.State.OFF),
                 follow(follower,iesifloare2()),
                 auto.r.f.setModeC(Flower.Mode.UP),
                 follow(follower,salutaruncam()),

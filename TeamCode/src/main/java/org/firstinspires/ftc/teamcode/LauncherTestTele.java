@@ -1,5 +1,11 @@
 package org.firstinspires.ftc.teamcode;
 
+import static com.pedropathing.ivy.commands.Commands.instant;
+import static com.pedropathing.ivy.commands.Commands.waitMs;
+import static com.pedropathing.ivy.groups.Groups.sequential;
+
+import org.firstinspires.ftc.teamcode.subsystems.Intake.IntakeSystem;
+
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
@@ -8,14 +14,14 @@ import com.pedropathing.ivy.Scheduler;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.subsystems.Intake.Transfer;
-import org.firstinspires.ftc.teamcode.subsystems.Launch.LaunchCommand;
+import org.firstinspires.ftc.teamcode.subsystems.Launch.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot;
 import org.firstinspires.ftc.teamcode.subsystems.RoboModules;
 import org.firstinspires.ftc.teamcode.util.CommandOpMode;
 
 /**
  * Shooter calibration bench. The robot does not drive and the turret is not powered.
- * All Launcher / LaunchCommand / Transfer constants can be changed live in FTC Dashboard.
+ * All Launcher / Transfer constants can be changed live in FTC Dashboard.
  *
  * GAMEPAD 1
  *   X ................ flywheel on / off
@@ -25,7 +31,7 @@ import org.firstinspires.ftc.teamcode.util.CommandOpMode;
  *   Right bumper ..... hold = intake
  *   Left bumper ...... hold = reverse intake
  *   B ................ hold = transfer on its shooting PID, gate CLOSED (NO BALLS loaded!)
- *   Right trigger .... shoot (one press = one LaunchCommand)
+ *   Right trigger .... shoot (gate open + feed 400 ms, same as Tele)
  *
  * Dashboard Graph: rpm_raw, rpm_avg, rpm_target, power_x1000, transfer_vel, transfer_target.
  */
@@ -42,11 +48,12 @@ public class LauncherTestTele extends CommandOpMode {
     private RoboModules r;
     private boolean flywheelOn = false;
     private boolean lastTrigger = false;
-    private LaunchCommand.Feed feed = LaunchCommand.Feed.OFF;
+    /** True from gate open to gate close: intake in SHOOT. */
+    private boolean shooting = false;
     private long lastLoopNs = 0;
 
-    // ---- Per-feed log: what the transfer / intake did during each push of the last shot ----
-    private LaunchCommand.Feed prevFeed = LaunchCommand.Feed.OFF;
+    // ---- Feed log: what the transfer / intake did during each shot ----
+    private boolean prevShooting = false;
     private final java.util.List<String> feedLog = new java.util.ArrayList<>();
     private long segStartNs = 0;
     private int segN = 0;
@@ -69,9 +76,10 @@ public class LauncherTestTele extends CommandOpMode {
         r.p.setPos(HOOD);
         r.p.tester();
 
-        boolean transferTest = gamepad1.b && feed == LaunchCommand.Feed.OFF;
-        r.is.set(transferTest ? 2
-                : LaunchCommand.intakeState(feed, gamepad1.right_bumper ? 1 : gamepad1.left_bumper ? 4 : 0));
+        boolean transferTest = gamepad1.b && !shooting;
+        IntakeSystem.State driver = gamepad1.right_bumper ? IntakeSystem.State.COLLECT
+                : gamepad1.left_bumper ? IntakeSystem.State.REVERSE : IntakeSystem.State.OFF;
+        r.is.set(transferTest || shooting ? IntakeSystem.State.SHOOT : driver);
         r.is.updatePid();
 
         logFeed();
@@ -99,21 +107,21 @@ public class LauncherTestTele extends CommandOpMode {
         if (gamepad1.xWasPressed()) flywheelOn = !flywheelOn;
 
         boolean trigger = gamepad1.right_trigger > 0.2;
-        if (trigger && !lastTrigger) Scheduler.schedule(launch());
+        if (trigger && !lastTrigger && !shooting) Scheduler.schedule(launch());
         lastTrigger = trigger;
     }
 
     /**
-     * Collects, for every FEED stretch of a shot, the transfer speed / power and the current of
+     * Collects, for every shot (gate open), the transfer speed / power and the current of
      * the transfer and intake motors. Shows where the balls stop: a motor that spins fast with
      * low current turns in the air (ball not touching), one that is slow with high current is
      * pushing against something.
      */
     private void logFeed() {
         long now = System.nanoTime();
-        if (prevFeed == LaunchCommand.Feed.OFF && feed != LaunchCommand.Feed.OFF) feedLog.clear(); // new shot
-        if (feed == LaunchCommand.Feed.FEED) {
-            if (prevFeed != LaunchCommand.Feed.FEED) {
+        if (shooting) {
+            if (!prevShooting) {
+                feedLog.clear(); // new shot
                 segStartNs = now;
                 segN = 0;
                 segVelSum = segPowSum = segTrAmpSum = segInAmpSum = 0;
@@ -128,16 +136,27 @@ public class LauncherTestTele extends CommandOpMode {
             segTrAmpSum += r.tr.getCurrentA();
             segInAmpSum += r.i.getCurrentA();
             segN++;
-        } else if (prevFeed == LaunchCommand.Feed.FEED && segN > 0) {
+        } else if (prevShooting && segN > 0) {
             feedLog.add(String.format("%dms vel avg %.0f (min %.0f max %.0f) pow %.2f | transfer %.1fA intake %.1fA",
                     (now - segStartNs) / 1_000_000L, segVelSum / segN, segVelMin, segVelMax,
                     segPowSum / segN, segTrAmpSum / segN, segInAmpSum / segN));
         }
-        prevFeed = feed;
+        prevShooting = shooting;
     }
 
+    /** Open gate + intake SHOOT, wait 400 ms, close gate. Same as Tele.launch(). */
     private Command launch() {
-        return LaunchCommand.create(r.l, r.g, f -> feed = f);
+        return sequential(
+                instant(() -> {
+                    r.g.setMode(Gate.Mode.OPEN);
+                    shooting = true;
+                }),
+                waitMs(400),
+                instant(() -> {
+                    r.g.setMode(Gate.Mode.CLOSE);
+                    shooting = false;
+                })
+        );
     }
 
     private void showTelemetry() {
@@ -159,17 +178,12 @@ public class LauncherTestTele extends CommandOpMode {
         telemetry.addData("kV suggested", Double.isNaN(kvSug) ? "- (not steady / maxed out)" : String.format("%.6f", kvSug));
 
         telemetry.addLine("=== TRANSFER ===");
-        telemetry.addData("velocity / target", "%.0f / %.0f ticks/s", r.tr.getVelocity(), Transfer.targetVelocity);
+        telemetry.addData("velocity / target", "%.1f / %.1f plate rpm", r.tr.getVelocity(), r.tr.getTargetRpm());
         telemetry.addData("power / PID on", "%.2f / %b", r.tr.getPower(), r.tr.isShooting());
 
         telemetry.addLine("=== LAST SHOT ===");
-        telemetry.addData("waited / at speed", "%d ms / %b", LaunchCommand.lastWaitMs, LaunchCommand.lastWasReady);
-        telemetry.addData("balls / end", "%d / %s", LaunchCommand.lastBalls, LaunchCommand.lastEnd);
-        telemetry.addData("rpm err per ball", LaunchCommand.lastBallErr);
-        telemetry.addData("recover ms", LaunchCommand.lastRecoverMs);
-        telemetry.addData("biggest drop", "%.0f rpm", LaunchCommand.lastDropRpm);
         for (int i = 0; i < feedLog.size(); i++) telemetry.addData("feed #" + (i + 1), feedLog.get(i));
-        if (feed == LaunchCommand.Feed.FEED)
+        if (shooting)
             telemetry.addData("feed now", "transfer %.0f ticks/s pow %.2f %.1fA | intake %.1fA",
                     r.tr.getVelocity(), r.tr.getPower(), r.tr.getCurrentA(), r.i.getCurrentA());
         telemetry.addData("hood", "%.3f", HOOD);
@@ -181,7 +195,7 @@ public class LauncherTestTele extends CommandOpMode {
         telemetry.addData("rpm_target", r.l.getTargetRPM());
         telemetry.addData("power_x1000", r.l.getPower() * 1000);
         telemetry.addData("transfer_vel", r.tr.getVelocity());
-        telemetry.addData("transfer_target", r.tr.isShooting() ? Transfer.targetVelocity : 0);
+        telemetry.addData("transfer_target", r.tr.isShooting() ? r.tr.getTargetRpm() : 0);
         telemetry.update();
     }
 
