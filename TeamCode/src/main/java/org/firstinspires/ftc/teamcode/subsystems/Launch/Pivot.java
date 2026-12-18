@@ -16,7 +16,7 @@ public class Pivot {
     public static double angle = 0;
     Mode mode = Mode.POSITION;
     /** Hood limits. Every hood value (table, tuning OpModes) is clamped to these. */
-    public static final double MIN = 0.43, MAX = 0.62;
+    public static final double MIN = 0.05, MAX = 0.6;
 
     public Pivot(HardwareMap hardwareMap) {
         p = hardwareMap.get(Servo.class, "hoodp");

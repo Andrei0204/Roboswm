@@ -14,7 +14,7 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
  * Turret angle control for two position servos geared together, + external encoder.
  *
  * Both servos mesh with the same pinion, so they always get the same position:
- *     position = SERVO_CENTER + degrees / DEG_PER_SERVO_RANGE
+ *     position = SERVO_CENTER + degrees / degPerServoRange()
  *
  * The servos do the closed loop themselves. The encoder only reports the real angle
  * (telemetry, atTarget, turret hold). Encoder zero must be the angle at SERVO_CENTER.
@@ -23,23 +23,26 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
 public class Turret {
     // Servo position that points the turret at 0 deg (robot forward).
     public static double SERVO_CENTER = 0.5;
-    // Turret degrees for a full servo move 0 -> 1. PLACEHOLDER: calibrate on the robot.
-    // Was 370 on the default 600-2400 us range; x 2000/1800 for the Axon 500-2500 us range.
-    public static double DEG_PER_SERVO_RANGE = 411;
+    // ---- Gear train: servo horn gear -> idler, compounded idler -> turret ring ----
+    // Servo 60T drives 20T (x3 faster); the 31T on the same shaft drives the 76T turret ring.
+    // Two meshes = the turret turns the SAME way as the servo horn.
+    public static int SERVO_GEAR_T = 60, IDLER_IN_T = 20, IDLER_OUT_T = 31, TURRET_GEAR_T = 76;
+    /** Servo horn degrees for a full position move 0 -> 1 (Axon Mini MK2, 500-2500 us = 360 deg). */
+    public static double SERVO_TRAVEL_DEG = 350;
     // Flip if a positive angle turns the turret clockwise (it should be counter-clockwise).
-    public static boolean REVERSED = false;
+    public static boolean REVERSED = true;
 
     public static double TOLERANCE_DEG = 5;
 
     // Allowed turret range (cables / hard stops). The turret is never commanded outside it.
-    // The servo range (servoMinDeg()..servoMaxDeg(), about -205..205 with 411 and center 0.5) is
+    // The servo range (servoMinDeg()..servoMaxDeg(), about -220..220 with this gearing and center 0.5) is
     // ALSO applied on top, so a target the servos can't physically reach is never accepted
     // (before, MAX_DEG was 200 but the servos stop at 185: 185..200 was silently clamped).
-    public static double MIN_DEG = -170;
-    public static double MAX_DEG = 185;
+    public static double MIN_DEG = -190;
+    public static double MAX_DEG = 190;
 
     // Encoder ticks per turret degree = 8192 ticks/rev * 2.923 encoder revs per turret rev / 360.
-    public static double TICKS_PER_DEG = 8192 * 2.923 / 360.0;
+    public static double    TICKS_PER_DEG = 8192 * 2.923 / 360.0;
 
     /**
      * false (default): NO external encoder. The angle is ESTIMATED: it moves toward the target at
@@ -64,14 +67,15 @@ public class Turret {
 
     private double target = 0;
     private boolean enabled = false; // stays unpowered until a target is set
+    private double servoPosition = Double.NaN; // last position sent to both servos
 
     // Estimate (no encoder).
     private double estimate = 0, estimateRate = 0;
     private long lastNs = 0;
 
     public Turret(HardwareMap hardwareMap) {
-        servo1 = hardwareMap.get(ServoImplEx.class, "turp");
-        servo2 = hardwareMap.get(ServoImplEx.class, "turp2");
+        servo1 = hardwareMap.get(ServoImplEx.class, "tur1");
+        servo2 = hardwareMap.get(ServoImplEx.class, "tur2");
         PwmControl.PwmRange axonRange = new PwmControl.PwmRange(PWM_MIN_US, PWM_MAX_US);
         servo1.setPwmRange(axonRange);
         servo2.setPwmRange(axonRange);
@@ -126,14 +130,24 @@ public class Turret {
         return toMax <= toMin ? hi : lo;
     }
 
+    /** Turret degrees per servo-horn degree: (60/20) * (31/76) = 1.224. */
+    public static double gearRatio() {
+        return ((double) SERVO_GEAR_T / IDLER_IN_T) * ((double) IDLER_OUT_T / TURRET_GEAR_T);
+    }
+
+    /** Turret degrees for a full servo move 0 -> 1: 360 * 1.224 = 440.5. */
+    public static double degPerServoRange() {
+        return SERVO_TRAVEL_DEG * gearRatio();
+    }
+
     /** Lowest turret angle the servos can reach (servo position 0 or 1, depending on REVERSED). */
     public static double servoMinDeg() {
-        return REVERSED ? -(1 - SERVO_CENTER) * DEG_PER_SERVO_RANGE : -SERVO_CENTER * DEG_PER_SERVO_RANGE;
+        return REVERSED ? -(1 - SERVO_CENTER) * degPerServoRange() : -SERVO_CENTER * degPerServoRange();
     }
 
     /** Highest turret angle the servos can reach. */
     public static double servoMaxDeg() {
-        return REVERSED ? SERVO_CENTER * DEG_PER_SERVO_RANGE : (1 - SERVO_CENTER) * DEG_PER_SERVO_RANGE;
+        return REVERSED ? SERVO_CENTER * degPerServoRange() : (1 - SERVO_CENTER) * degPerServoRange();
     }
 
     /** Sends a raw servo position to both servos (calibration only; turns off normal control). */
@@ -185,10 +199,16 @@ public class Turret {
         estimate += Math.max(-step, Math.min(step, target - estimate));
         estimateRate = dt > 0 ? (estimate - before) / dt : 0;
 
-        double offset = target / DEG_PER_SERVO_RANGE;
+        double offset = target / degPerServoRange();
         double position = clamp(SERVO_CENTER + (REVERSED ? -offset : offset), 0, 1);
+        servoPosition = position;
         servo1.setPosition(position);
         servo2.setPosition(position);
+    }
+
+    /** Last position sent to both servos (NaN until the first target). */
+    public double getServoPosition() {
+        return servoPosition;
     }
 
     private static double clamp(double v, double lo, double hi) {

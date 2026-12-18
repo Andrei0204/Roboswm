@@ -8,7 +8,8 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import org.firstinspires.ftc.teamcode.subsystems.Launch.Turret;
 
 /**
- * Finds Turret.SERVO_CENTER and Turret.DEG_PER_SERVO_RANGE WITHOUT an encoder, using marks.
+ * Finds Turret.SERVO_CENTER WITHOUT an encoder, using marks, and checks the gear-ratio
+ * turret degrees (Turret.degPerServoRange()) against what is measured.
  *
  * Put tape marks on the robot (or use the chassis edges): FRONT, LEFT (90 deg CCW seen from above)
  * and RIGHT (90 deg CW). The more exact the marks, the more exact the turret.
@@ -65,15 +66,16 @@ public class TurretCalib extends LinearOpMode {
                 double frontErrDeg = (front - mid) * slope;
                 telemetry.addLine("=== PUT IN Turret ===");
                 telemetry.addData("SERVO_CENTER", "%.4f", front);
-                telemetry.addData("DEG_PER_SERVO_RANGE", "%.1f", range);
+                telemetry.addData("deg per servo range: measured / from gears", "%.1f / %.1f",
+                        range, Turret.degPerServoRange());
                 telemetry.addData("REVERSED", reversed);
                 telemetry.addData("reachable range", "%.0f .. %.0f deg",
                         -(reversed ? 1 - front : front) * range, (reversed ? front : 1 - front) * range);
                 telemetry.addData("check: FRONT vs halfway L/R", "%.1f deg  (> 3 = marks off or servo not linear)",
                         frontErrDeg);
             }
-            telemetry.addData("now in code", "CENTER %.4f  RANGE %.1f  REVERSED %s",
-                    Turret.SERVO_CENTER, Turret.DEG_PER_SERVO_RANGE, Turret.REVERSED);
+            telemetry.addData("now in code", "CENTER %.4f  RANGE %.1f (gears)  REVERSED %s",
+                    Turret.SERVO_CENTER, Turret.degPerServoRange(), Turret.REVERSED);
             telemetry.update();
         }
     }

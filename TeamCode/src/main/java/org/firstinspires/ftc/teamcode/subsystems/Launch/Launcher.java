@@ -40,12 +40,12 @@ public class Launcher {
     // ---- Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm (calibration step 1) ----
     // Best line through the measured points (2180 rpm 0.790, 2376 rpm 0.891, 2636 rpm 0.978).
     // kS is negative only because this line is fitted to 2100..2700 rpm; it is never used below that.
-    public static double kV = 0.000408;
-    public static double kS = -0.092;
+    public static double kV = 0.00025;
+    public static double kS = 0;
     // ---- Feedback (calibration step 2) ----
     // 0.001..0.004 all held steady on the robot (no oscillation); the highest one recovers
     // fastest after a ball. With it the steady error is ~4 rpm, so no integral is needed.
-    public static double kP = 0.004;
+    public static double kP = 0.003;
     public static double kI = 0.0;
     /** The integral only grows this close to the target (not during spin-up / recovery). */
     public static double I_ZONE_RPM = 60;
@@ -86,7 +86,7 @@ public class Launcher {
     public static long AVG_WINDOW_MS = 100;
 
     private static final double TICKS_PER_REV = 28;
-    private static final double GEAR = 0.5; // wheel rev per motor rev
+    private static final double GEAR = 1; // wheel rev per motor rev
 
     private final DcMotorEx motor, motor2;
     private final VoltageSensor battery;
@@ -123,7 +123,7 @@ public class Launcher {
         // Same direction as the first motor. If they fight each other (flywheel barely moves,
         // motors get hot), change this one to FORWARD.
         motor2 = hardwareMap.get(DcMotorEx.class, "launcherp2");
-        motor2.setDirection(DcMotorSimple.Direction.REVERSE);
+        motor2.setDirection(DcMotorSimple.Direction.FORWARD);
         motor2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         motor2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
