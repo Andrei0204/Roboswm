@@ -45,7 +45,7 @@ public class Launcher {
     // ---- Feedback (calibration step 2) ----
     // 0.001..0.004 all held steady on the robot (no oscillation); the highest one recovers
     // fastest after a ball. With it the steady error is ~4 rpm, so no integral is needed.
-    public static double kP = 0.003;
+    public static double kP = 0.002;
     public static double kI = 0.0;
     /** The integral only grows this close to the target (not during spin-up / recovery). */
     public static double I_ZONE_RPM = 60;
