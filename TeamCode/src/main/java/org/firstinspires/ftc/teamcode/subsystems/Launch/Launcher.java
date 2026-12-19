@@ -40,19 +40,19 @@ public class Launcher {
     // ---- Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm (calibration step 1) ----
     // Best line through the measured points (2180 rpm 0.790, 2376 rpm 0.891, 2636 rpm 0.978).
     // kS is negative only because this line is fitted to 2100..2700 rpm; it is never used below that.
-    public static double kV = 0.00026;
+    public static double kV = 0.00024;
     public static double kS = 0;
     // ---- Feedback (calibration step 2) ----
     // 0.001..0.004 all held steady on the robot (no oscillation); the highest one recovers
     // fastest after a ball. With it the steady error is ~4 rpm, so no integral is needed.
     public static double kP = 0.002;
-    public static double kI = 0.0;
+    public static double kI = 0.1;
     /** The integral only grows this close to the target (not during spin-up / recovery). */
     public static double I_ZONE_RPM = 60;
     /** The most power the integral may add or remove. */
     public static double I_MAX_POWER = 0.1;
 
-    public static double BANG_BANG_RPM = 10;
+    public static double BANG_BANG_RPM = 40;
     public static double BRAKE_OVER_RPM = 50;
     public static double BRAKE_POWER = -0.1;
 

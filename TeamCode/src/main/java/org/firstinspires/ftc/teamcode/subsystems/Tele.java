@@ -46,6 +46,8 @@ public class Tele extends CommandOpMode {
     Pose robopose = null;
     Pose turpose = null;
     public static boolean useShotTable = true;
+    /** Turret tracking is disabled when the turret is closer than this (in) to the goal. Tunable on the dashboard. */
+    public static double TURRET_MIN_DIST = 15;
     // Turret pivot offset from the robot center, robot frame (x forward, y left), inches. Tune from your CAD.
     public static double TURRET_OFFSET_X = -2.6, TURRET_OFFSET_Y = 0;
 
@@ -215,7 +217,7 @@ public class Tele extends CommandOpMode {
                 instant(() -> {
                     r.g.setMode(Gate.Mode.OPEN);
                 }),
-                waitMs(50),
+                waitMs(100),
                 instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
@@ -256,6 +258,8 @@ public class Tele extends CommandOpMode {
         Pose aim = Goal;
         double dx = aim.x() - turpose.x();
         double dy = aim.y() - turpose.y();
+        // Too close to the goal: stop tracking (turret keeps its last commanded angle).
+        if (Math.hypot(dx, dy) < TURRET_MIN_DIST) return;
         // Field-frame bearing from the turret to the goal.
         double theta = Math.atan2(dy, dx);
 

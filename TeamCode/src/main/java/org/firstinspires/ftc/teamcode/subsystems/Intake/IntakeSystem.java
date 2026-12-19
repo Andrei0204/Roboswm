@@ -35,7 +35,7 @@ public class IntakeSystem {
     public static boolean FEED_USE_RPM = true;
     /** Plate RPM of all 4 plates in SHOOT. */
     public static double Intake_RPM = 11.7;
-    public static double Transfer_RPM = 10;
+    public static double Transfer_RPM = 7;
     /** Fixed powers, used when FEED_USE_RPM = false. */
     public static double SHOOT_INTAKE_POWER = 1, SHOOT_TRANSFER_POWER = 1;
     /** Tavalug position in SHOOT and PACK. */

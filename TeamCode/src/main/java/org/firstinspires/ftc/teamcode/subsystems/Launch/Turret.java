@@ -34,7 +34,7 @@ public class Turret {
 
     public static double TOLERANCE_DEG = 5;
     // New targets closer than this to the current target are ignored (the turret doesn't move).
-    public static double DEADBAND_DEG = 3;
+    public static double DEADBAND_DEG = 5;
 
     // Allowed turret range (cables / hard stops). The turret is never commanded outside it.
     // The servo range (servoMinDeg()..servoMaxDeg(), about -220..220 with this gearing and center 0.5) is
