@@ -32,12 +32,12 @@ public class IntakeSystem {
      * true: SHOOT runs the intake AND the transfer at the SAME plate RPM, so all 4 plates
      * push every ball the same way. false: the fixed powers below.
      */
-    public static boolean FEED_USE_RPM = false;
+    public static boolean FEED_USE_RPM = true;
     /** Plate RPM of all 4 plates in SHOOT. */
     public static double Intake_RPM = 11.7;
-    public static double Transfer_RPM = 11.7;
+    public static double Transfer_RPM = 10;
     /** Fixed powers, used when FEED_USE_RPM = false. */
-    public static double SHOOT_INTAKE_POWER = 0.9, SHOOT_TRANSFER_POWER = 0.9;
+    public static double SHOOT_INTAKE_POWER = 1, SHOOT_TRANSFER_POWER = 1;
     /** Tavalug position in SHOOT and PACK. */
     public static Tavalug.Mode SHOOT_TAVALUG = Tavalug.Mode.INIT;
 
@@ -72,13 +72,13 @@ public class IntakeSystem {
                 power(0, 0, Tavalug.Mode.INIT);
                 break;
             case COLLECT:
-                power(1, 1, Tavalug.Mode.COLLECT_POLLEN);
+                power(1, 0.8, Tavalug.Mode.COLLECT_POLLEN);
                 break;
             case COLLECT_FLOWER:
                 power(1, 1, Tavalug.Mode.COLLECT_FLOARE);
                 break;
             case SHOOT:
-                if (FEED_USE_RPM) rpm(Intake_RPM, Transfer_RPM, SHOOT_TAVALUG);
+                if (FEED_USE_RPM) rpm(SHOOT_INTAKE_POWER, Transfer_RPM, SHOOT_TAVALUG);
                 else power(SHOOT_INTAKE_POWER, SHOOT_TRANSFER_POWER, SHOOT_TAVALUG);
                 break;
             case REVERSE:
@@ -104,7 +104,8 @@ public class IntakeSystem {
 
     /** Intake and transfer at the same plate RPM (velocity control on both). */
     private void rpm(double intakerpm,double transferrpm, Tavalug.Mode tav) {
-        intake.setRpm(intakerpm);
+        intake.set(intakerpm);
+
         transfer.setRpm(transferrpm);
         tavalug.setMode(tav);
     }

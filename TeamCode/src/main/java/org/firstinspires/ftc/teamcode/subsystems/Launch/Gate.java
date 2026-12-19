@@ -11,7 +11,7 @@ import com.qualcomm.robotcore.hardware.Servo;
 @Config
 public class Gate {
     /** Servo positions, tunable in FTC Dashboard. */
-    public static double OPEN_POS = 0.4;
+    public static double OPEN_POS = 0.45;
     public static double CLOSE_POS = 0.6;
 
     private Servo g;

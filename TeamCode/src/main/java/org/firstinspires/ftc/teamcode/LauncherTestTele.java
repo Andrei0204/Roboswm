@@ -13,6 +13,7 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
+import org.firstinspires.ftc.teamcode.subsystems.Intake.Intake;
 import org.firstinspires.ftc.teamcode.subsystems.Intake.Transfer;
 import org.firstinspires.ftc.teamcode.subsystems.Launch.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot;
@@ -180,6 +181,12 @@ public class LauncherTestTele extends CommandOpMode {
         telemetry.addLine("=== TRANSFER ===");
         telemetry.addData("velocity / target", "%.1f / %.1f plate rpm", r.tr.getVelocity(), r.tr.getTargetRpm());
         telemetry.addData("power / PID on", "%.2f / %b", r.tr.getPower(), r.tr.isShooting());
+        telemetry.addData("error (target - real)", "%+.1f", r.tr.getTargetRpm() - r.tr.getVelocity());
+
+        telemetry.addLine("=== INTAKE ===");
+        telemetry.addData("rpm real / target", "%.1f / %.1f plate rpm", r.i.getRpm(), r.i.getTargetRpm());
+        telemetry.addData("error (target - real)", "%+.1f", r.i.getTargetRpm() - r.i.getRpm());
+        telemetry.addData("power / calibrated", "%.2f / %b", r.i.getPower(), Intake.isCalibrated());
 
         telemetry.addLine("=== LAST SHOT ===");
         for (int i = 0; i < feedLog.size(); i++) telemetry.addData("feed #" + (i + 1), feedLog.get(i));
@@ -196,6 +203,8 @@ public class LauncherTestTele extends CommandOpMode {
         telemetry.addData("power_x1000", r.l.getPower() * 1000);
         telemetry.addData("transfer_vel", r.tr.getVelocity());
         telemetry.addData("transfer_target", r.tr.isShooting() ? r.tr.getTargetRpm() : 0);
+        telemetry.addData("intake_rpm", r.i.getRpm());
+        telemetry.addData("intake_target", r.i.getTargetRpm());
         telemetry.update();
     }
 

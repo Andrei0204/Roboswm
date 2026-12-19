@@ -35,17 +35,24 @@ public final class ShotTable {
         }
     }
 
+    /** Front (audience) goal table. */
     private static final TreeMap<Double, Shot> TABLE = new TreeMap<>();
+    /** Rear goal table. */
+    private static final TreeMap<Double, Shot> REAR_TABLE = new TreeMap<>();
 
     static {
-        add(55.6, 2380, 0.445);
-        add(50.6, 2390, 0.45);
-        add(46, 2340, 0.45);
-        add(40, 2340, 0.455);
-//        add(41.9, 2320, 0.435);
-        add(35, 2340, 0.474);
-
+        // ---------------- FRONT (audience) ----------------
+        add(55, 2050 , 0.28 );
+        add(48.8, 2050 , 0.28 );
+        add(40, 2050 , 0.25 );
 //        add(34, 2450, 0.49);
+
+        // ---------------- REAR ----------------
+        // PLACEHOLDERS copied from front: replace with measured rear shots
+        // (ShooterTuneTele, press B for REAR, copy the TABLE LINE as addRear(...)).
+        addRear(55, 2100 , 0.28 );
+        addRear(48.8, 2100 , 0.28 );
+        addRear(40, 2100 , 0.25 );
     }
 //
 //        add(56.5, 2440 , 0.46);
@@ -59,20 +66,30 @@ public final class ShotTable {
         TABLE.put(distance, new Shot(rpm, hood));
     }
 
-    /** Interpolated shot for a distance (same units as the table, inches). */
+    /** Adds or replaces a data point in the REAR table. */
+    public static void addRear(double distance, double rpm, double hood) {
+        REAR_TABLE.put(distance, new Shot(rpm, hood));
+    }
+
+    /** Interpolated shot from the FRONT table (inches). */
     public static Shot get(double distance) {
-        Shot s = getRaw(distance);
+        return get(false, distance);
+    }
+
+    /** Interpolated shot from the REAR table (rear=true) or FRONT table (rear=false). */
+    public static Shot get(boolean rear, double distance) {
+        Shot s = getRaw(rear ? REAR_TABLE : TABLE, distance);
         // The hood cannot go past Pivot's limits, so report what it will really do.
         double hood = Math.max(Pivot.MIN, Math.min(Pivot.MAX, s.hood));
         return hood == s.hood ? s : new Shot(s.rpm, hood);
     }
 
-    private static Shot getRaw(double distance) {
-        if (TABLE.isEmpty()) throw new IllegalStateException("ShotTable is empty");
-        if (Double.isNaN(distance)) return TABLE.firstEntry().getValue();
+    private static Shot getRaw(TreeMap<Double, Shot> table, double distance) {
+        if (table.isEmpty()) throw new IllegalStateException("ShotTable is empty");
+        if (Double.isNaN(distance)) return table.firstEntry().getValue();
 
-        Map.Entry<Double, Shot> lo = TABLE.floorEntry(distance);
-        Map.Entry<Double, Shot> hi = TABLE.ceilingEntry(distance);
+        Map.Entry<Double, Shot> lo = table.floorEntry(distance);
+        Map.Entry<Double, Shot> hi = table.ceilingEntry(distance);
 
         if (lo == null) return hi.getValue();   // closer than the first point
         if (hi == null) return lo.getValue();   // farther than the last point
@@ -86,6 +103,10 @@ public final class ShotTable {
 
     public static double minDistance() {
         return TABLE.firstKey();
+    }
+
+    public static double minDistance(boolean rear) {
+        return (rear ? REAR_TABLE : TABLE).firstKey();
     }
 
     public static double maxDistance() {

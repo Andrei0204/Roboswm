@@ -114,8 +114,9 @@ public class Auto extends CommandOpMode {
         return sequential(
                 instant(() -> {
                     r.g.setMode(Gate.Mode.OPEN);
-                    shooting = true;
                 }),
+                waitMs(50),
+                instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
                     r.g.setMode(Gate.Mode.CLOSE);
@@ -168,7 +169,7 @@ public class Auto extends CommandOpMode {
     public void shootcalc() {
         if (!useShotTable || robopose == null || turpose == null || Goal == null) return;
         distance = Math.hypot(Goal.x() - turpose.x(), Goal.y() - turpose.y());
-        ShotTable.Shot shot = ShotTable.get(Math.abs(distance));
+        ShotTable.Shot shot = ShotTable.get(ShootingCalc.isRear(Goal), Math.abs(distance));
         flywheelspeed = shot.rpm;
         anglepivot = shot.hood;
     }

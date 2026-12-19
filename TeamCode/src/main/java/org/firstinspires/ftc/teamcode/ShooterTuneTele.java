@@ -197,7 +197,7 @@ public class ShooterTuneTele extends CommandOpMode {
         handleAimInput();
 
         if (gamepad1.leftBumperWasPressed()) {
-            ShotTable.Shot s = ShotTable.get(Math.abs(distance));
+            ShotTable.Shot s = ShotTable.get(rear, Math.abs(distance));
             targetRpm = s.rpm;
             hood = clamp(s.hood, HOOD_MIN, HOOD_MAX);
         }
@@ -263,8 +263,9 @@ public class ShooterTuneTele extends CommandOpMode {
         return sequential(
                 instant(() -> {
                     r.g.setMode(Gate.Mode.OPEN);
-                    shooting = true;
                 }),
+                waitMs(50),
+                instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
                     r.g.setMode(Gate.Mode.CLOSE);
@@ -272,7 +273,6 @@ public class ShooterTuneTele extends CommandOpMode {
                 })
         );
     }
-
     private boolean lastTrigger = false;
 
     // ------------------------------------------------------------------ drive / aim
@@ -325,7 +325,7 @@ public class ShooterTuneTele extends CommandOpMode {
         double rpm = r.l.getRPM();
         double turretDeg = r.t.getRawAngleDegrees();
         double turretErr = turretTargetDeg - turretDeg;
-        ShotTable.Shot table = ShotTable.get(Math.abs(distance));
+        ShotTable.Shot table = ShotTable.get(rear, Math.abs(distance));
         int g = rear ? 1 : 0;
 
         telemetry.addLine("---- AIM / TURRET ----");
@@ -356,12 +356,16 @@ public class ShooterTuneTele extends CommandOpMode {
         telemetry.addData("Table here", "rpm=%.0f hood=%.3f  (you: %+.0f / %+.3f)",
                 table.rpm, table.hood, targetRpm - table.rpm, hood - table.hood);
 
+        telemetry.addLine("---- INTAKE / TRANSFER ----");
+        telemetry.addData("Intake rpm real / target", "%.1f / %.1f", r.i.getRpm(), r.i.getTargetRpm());
+        telemetry.addData("Transfer rpm real / target", "%.1f / %.1f", r.tr.getVelocity(), r.tr.getTargetRpm());
+
         telemetry.addLine("---- LAST SHOT ----");
         if (shotTaken) {
             telemetry.addData("Fired at", "%.1f in, %.0f rpm (target %.0f)", shotDistance, shotRpmActual, shotRpmTarget);
             telemetry.addData("Dip / recovery", "%.0f rpm (min %.0f) / %s", shotRpmActual - minRpmAfterShot,
                     minRpmAfterShot, recoveryMs < 0 ? "..." : String.format("%.0f ms", recoveryMs));
-            telemetry.addData("TABLE LINE", "add(%.1f, %.0f, %.3f);", shotDistance, shotRpmTarget, shotHood);
+            telemetry.addData("TABLE LINE", "%s(%.1f, %.0f, %.3f);", rear ? "addRear" : "add", shotDistance, shotRpmTarget, shotHood);
         } else {
             telemetry.addLine("none yet (RT to shoot)");
         }

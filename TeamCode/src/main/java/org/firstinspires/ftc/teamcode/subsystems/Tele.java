@@ -187,6 +187,7 @@ public class Tele extends CommandOpMode {
     }
 
     void telemetry() {
+        telemetry.addData("idk",r.p.getPos());
         telemetry.addData("distance in", "%.1f", distance);
         telemetry.addData("robot x,y", "%.1f, %.1f", robopose == null ? Double.NaN : robopose.x(),
                 robopose == null ? Double.NaN : robopose.y());
@@ -213,8 +214,9 @@ public class Tele extends CommandOpMode {
         return sequential(
                 instant(() -> {
                     r.g.setMode(Gate.Mode.OPEN);
-                    shooting = true;
                 }),
+                waitMs(50),
+                instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
                     r.g.setMode(Gate.Mode.CLOSE);
@@ -232,7 +234,9 @@ public class Tele extends CommandOpMode {
         // Robot past the goal's y (y > goal y on audience, y < goal y on rear): use the smallest shot in the table.
         boolean aud = goalName().equals("AUDIENCE");
         boolean farSide = FAR_SIDE_MIN_SHOT && (aud ? robopose.y() > Goal.y() : robopose.y() < Goal.y());
-        ShotTable.Shot shot = farSide ? ShotTable.get(ShotTable.minDistance()) : ShotTable.get(Math.abs(distance));
+        ShotTable.Shot shot = farSide
+                ? ShotTable.get(!aud, ShotTable.minDistance(!aud))
+                : ShotTable.get(!aud, Math.abs(distance));
         flywheelspeed = shot.rpm;
         anglepivot = Math.max(org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot.MIN,
                 Math.min(org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot.MAX, shot.hood));
