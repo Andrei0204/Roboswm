@@ -11,8 +11,8 @@ public class ShootingCalc {
     public static Pose RED_REAR = new Pose(60, 77);
     public static Pose RED_START = new Pose(6.9, 6.9, 0);
     public static Pose RED_START_new = new Pose(38, 58.8, 0);
-    public static Pose BLUE_AUD = new Pose(84, 48 );
-    public static Pose BLUE_REAR = new Pose(84, 79);
+    public static Pose BLUE_AUD = new Pose(88, 48 );
+    public static Pose BLUE_REAR = new Pose(88, 79);
     public static Pose BLUE_START = new Pose(137, 127, Math.PI);
     public static Pose BLUE_START_new = new Pose(105, 71.8, Math.PI);
 

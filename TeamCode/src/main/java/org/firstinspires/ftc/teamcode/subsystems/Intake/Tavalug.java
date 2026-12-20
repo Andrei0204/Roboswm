@@ -50,8 +50,8 @@ public class Tavalug {
         INIT(0.59), //0.7 buna
 
 
-        COLLECT_POLLEN(0.50),
-        COLLECT_FLOARE(0.50  );// era 0.55 dar nu mergea mereu,
+        COLLECT_POLLEN(0.52),
+        COLLECT_FLOARE(0.52  );// era 0.55 dar nu mergea mereu,
         public double position;
 
         Mode(double position) {

@@ -32,10 +32,10 @@ public class IntakeSystem {
      * true: SHOOT runs the intake AND the transfer at the SAME plate RPM, so all 4 plates
      * push every ball the same way. false: the fixed powers below.
      */
-    public static boolean FEED_USE_RPM = true;
+    public static boolean FEED_USE_RPM = false;
     /** Plate RPM of all 4 plates in SHOOT. */
     public static double Intake_RPM = 11.7;
-    public static double Transfer_RPM = 7;
+    public static double Transfer_RPM = 9;
     /** Fixed powers, used when FEED_USE_RPM = false. */
     public static double SHOOT_INTAKE_POWER = 1, SHOOT_TRANSFER_POWER = 1;
     /** Tavalug position in SHOOT and PACK. */
@@ -72,7 +72,7 @@ public class IntakeSystem {
                 power(0, 0, Tavalug.Mode.INIT);
                 break;
             case COLLECT:
-                power(1, 0.8, Tavalug.Mode.COLLECT_POLLEN);
+                power(1, 1, Tavalug.Mode.COLLECT_POLLEN);
                 break;
             case COLLECT_FLOWER:
                 power(1, 1, Tavalug.Mode.COLLECT_FLOARE);

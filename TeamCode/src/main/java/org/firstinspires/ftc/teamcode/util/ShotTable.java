@@ -42,17 +42,18 @@ public final class ShotTable {
 
     static {
         // ---------------- FRONT (audience) ----------------
-        add(55, 2200 , 0.26 );
-        add(48.8, 2200 , 0.26 );
-        add(40, 2200 , 0.24 );
+        add(55, 2300, 0.26 );
+        add(48.8, 2300 , 0.26 );
+        add(40, 2300 , 0.24 );
 //        add(34, 2450, 0.49);
 
         // ---------------- REAR ----------------
         // PLACEHOLDERS copied from front: replace with measured rear shots
         // (ShooterTuneTele, press B for REAR, copy the TABLE LINE as addRear(...)).
-        addRear(55, 2200 , 0.26 );
-        addRear(48.8, 2200 , 0.26 );
-        addRear(40, 2200 , 0.24 );
+        addRear(55, 2300 , 0.26 );
+        addRear(48.8, 2300 , 0.26 );
+        addRear(43, 2300 , 0.24 );
+        addRear(38, 2300 , 0.2 );
     }
 //
 //        add(56.5, 2440 , 0.46);
