@@ -50,6 +50,18 @@ public class Tele extends CommandOpMode {
     public static double TURRET_MIN_DIST = 15;
     // Turret pivot offset from the robot center, robot frame (x forward, y left), inches. Tune from your CAD.
     public static double TURRET_OFFSET_X = -2.6, TURRET_OFFSET_Y = 0;
+    
+    /**
+     * Predictive feedforward for the turret: aims for the robot heading LEAD_S seconds from now
+     * (heading + omega * LEAD_S), so the turret doesn't lag behind while the robot turns.
+     * LEAD_S = loop delay + servo response. Tune: spin the robot in place and raise LEAD_S until
+     * the turret stops trailing the goal. 0 = off.
+     */
+    public static double TURRET_LEAD_S = 0.08;
+    /** Switch for the turret feedforward above: false = aim with the current heading only. Tunable on the dashboard. */
+    public static boolean USE_TURRET_FF = false;
+    /** Last robot turn rate used for the prediction, rad/s (telemetry). */
+    double omega = 0;
 
     boolean flowerDown = false;
     boolean lastFlowerBtn = false;
@@ -200,6 +212,9 @@ public class Tele extends CommandOpMode {
         telemetry.addData("target rpm", "%.0f", flywheelspeed);
         telemetry.addData("real rpm", "%.0f", r.l.getRPM());
         telemetry.addData("turret angle deg", "%.1f", r.t.getRawAngleDegrees());
+        telemetry.addData("turn rate deg/s", "%.0f", Math.toDegrees(omega));                    ///optional putin?
+        telemetry.addData("turret lead deg", "%.1f", -Math.toDegrees(turretLead()));
+        telemetry.addData("turret FF", USE_TURRET_FF ? "ON" : "OFF");
         telemetry.update();
     }
 
@@ -252,6 +267,12 @@ public class Tele extends CommandOpMode {
                 robot.y() + TURRET_OFFSET_X * sin + TURRET_OFFSET_Y * cos,
                 h);
     }
+
+    /** Heading change predicted by the turret feedforward, rad (0 when the switch is off). */
+    double turretLead() {
+        return USE_TURRET_FF ? omega * TURRET_LEAD_S : 0;
+    }
+
     void turret() {
 
         // Aim from the turret's own position, not from the robot center.
@@ -264,8 +285,9 @@ public class Tele extends CommandOpMode {
         double theta = Math.atan2(dy, dx);
 
         anglenou = theta;
-        // Turret angle relative to the robot: 0 = robot forward, CCW positive.
-        anglenorm = theta - robopose.heading();
+        omega = follower.localizer.velocity().omega;
+        double futureHeading = robopose.heading() + turretLead();
+        anglenorm = theta - futureHeading;
 
         // Wrap to [-180, 180] degrees.
         while (anglenorm > Math.PI) anglenorm -= 2 * Math.PI;
