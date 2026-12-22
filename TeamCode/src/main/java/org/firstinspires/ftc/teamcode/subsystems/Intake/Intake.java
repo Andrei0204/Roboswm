@@ -27,14 +27,14 @@ public class Intake {
     /** Power used by setRpm() while VEL is not calibrated (the old shooting power). */
     public static double UNCALIBRATED_POWER = 0.9;
     /** Name of the port the intake encoder cable is plugged into (the motor's own port by default). */
-    public static String ENCODER_PORT = "intake";
+    public static String ENCODER_PORT = "transferp";
 
     private final VelocityMotor vel;
 
     public Intake(HardwareMap hardwareMap) {
-        i = hardwareMap.get(DcMotorEx.class, "intake");
-        i.setDirection(DcMotorSimple.Direction.REVERSE);
-        DcMotorEx enc = ENCODER_PORT.equals("intake") ? i : hardwareMap.get(DcMotorEx.class, ENCODER_PORT);
+        i = hardwareMap.get(DcMotorEx.class, "transferp");
+
+        DcMotorEx enc = ENCODER_PORT.equals("transferp") ? i : hardwareMap.get(DcMotorEx.class, ENCODER_PORT);
         vel = new VelocityMotor(hardwareMap, i, enc, VEL);
         set(0);
     }

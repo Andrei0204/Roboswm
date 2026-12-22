@@ -72,10 +72,10 @@ public class IntakeSystem {
                 power(0, 0, Tavalug.Mode.INIT);
                 break;
             case COLLECT:
-                power(1, 1, Tavalug.Mode.COLLECT_POLLEN);
+                power(1, 0.4, Tavalug.Mode.COLLECT_POLLEN);
                 break;
             case COLLECT_FLOWER:
-                power(1, 1, Tavalug.Mode.COLLECT_FLOARE);
+                power(1, 0.4, Tavalug.Mode.COLLECT_FLOARE);
                 break;
             case SHOOT:
                 if (FEED_USE_RPM) rpm(SHOOT_INTAKE_POWER, Transfer_RPM, SHOOT_TAVALUG);
@@ -85,7 +85,7 @@ public class IntakeSystem {
                 power(-1, 0, Tavalug.Mode.COLLECT_FLOARE);
                 break;
             case PACK:
-                power(1, 1, Tavalug.Mode.INIT);
+                power(1, 0.4, Tavalug.Mode.INIT);
                 break;
         }
     }

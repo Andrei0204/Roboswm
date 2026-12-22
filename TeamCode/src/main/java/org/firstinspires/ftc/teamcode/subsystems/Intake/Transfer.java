@@ -5,6 +5,7 @@ import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.ivy.CommandBuilder;
 import com.pedropathing.ivy.commands.Commands;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.util.VelocityMotor;
@@ -43,7 +44,8 @@ public class Transfer {
     private final VelocityMotor vel;
 
     public Transfer(HardwareMap hardwareMap) {
-        i = hardwareMap.get(DcMotorEx.class, "transferp");
+        i = hardwareMap.get(DcMotorEx.class, "intake");
+        i.setDirection(DcMotorSimple.Direction.REVERSE);
         enc = hardwareMap.get(DcMotorEx.class, "FR");
         vel = new VelocityMotor(hardwareMap, i, enc, VEL);
         set(0);

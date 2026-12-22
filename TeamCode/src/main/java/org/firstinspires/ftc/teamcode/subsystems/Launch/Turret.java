@@ -22,19 +22,19 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
 @Config
 public class Turret {
     // Servo position that points the turret at 0 deg (robot forward).
-    public static double SERVO_CENTER = 0.51;
+    public static double SERVO_CENTER = 0.526;
     // ---- Gear train: servo horn gear -> idler, compounded idler -> turret ring ----
     // Servo 60T drives 20T (x3 faster); the 31T on the same shaft drives the 76T turret ring.
     // Two meshes = the turret turns the SAME way as the servo horn.
     public static int SERVO_GEAR_T = 60, IDLER_IN_T = 20, IDLER_OUT_T = 31, TURRET_GEAR_T = 76;
     /** Servo horn degrees for a full position move 0 -> 1 (Axon Mini MK2, 500-2500 us = 360 deg). */
-    public static double SERVO_TRAVEL_DEG = 342; // measured: 418.6 turret deg per 0..1 / 1.2237 gear ratio
+    public static double SERVO_TRAVEL_DEG = 348.13; // measured: 426 turret deg per 0..1 / 1.2237 gear ratio
     // Flip if a positive angle turns the turret clockwise (it should be counter-clockwise).
     public static boolean REVERSED = true;
 
     public static double TOLERANCE_DEG = 5;
     // New targets closer than this to the current target are ignored (the turret doesn't move).
-    public static double DEADBAND_DEG = 5;
+    public static double DEADBAND_DEG = 3;
 
     // Allowed turret range (cables / hard stops). The turret is never commanded outside it.
     // The servo range (servoMinDeg()..servoMaxDeg(), about -220..220 with this gearing and center 0.5) is

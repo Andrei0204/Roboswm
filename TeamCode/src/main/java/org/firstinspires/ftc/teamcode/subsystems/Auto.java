@@ -72,6 +72,8 @@ public class Auto extends CommandOpMode {
     private boolean enabled = false;
     /** True from gate open to gate close. update() puts the intake in SHOOT while it is true. */
     boolean shooting = false;
+    /** True from the start of launch() to gate close: the only time the hood servo is commanded. */
+    boolean hoodActive = false;
     /** Intake mode the routine asked for; applied every loop unless shooting. */
     private IntakeSystem.State desiredIntake = IntakeSystem.State.OFF;
 
@@ -89,14 +91,17 @@ public class Auto extends CommandOpMode {
         turpose = getTurretPose(pose);
         if (!enabled) return;
 
-        r.p.setPos(anglepivot);
         // RPM + hood are frozen while the gate is open: every ball, same shot.
         if (!shooting) shootcalc();
         r.l.updateshooting(flywheelspeed);
         turret();
         r.t.tester();
         r.l.tester();
-        r.p.tester();
+        // The hood only moves for a shot; otherwise the servo holds its last position.
+        if (hoodActive) {
+            r.p.setPos(anglepivot);
+            r.p.tester();
+        }
         // Intake is set directly every loop, so shooting can never block or override it.
         is.set(shooting ? IntakeSystem.State.SHOOT : desiredIntake);
     }
@@ -109,18 +114,20 @@ public class Auto extends CommandOpMode {
         Goal=ShootingCalc.other(alliance,Goal);
     }
 
-    /** Open gate + intake SHOOT, wait 400 ms, close gate. Same as Tele.launch(). */
+    /** Open gate + set hood, 50 ms for the hood to arrive, intake SHOOT for 400 ms, close gate. */
     public Command launch() {
         return sequential(
                 instant(() -> {
+                    hoodActive = true;
                     r.g.setMode(Gate.Mode.OPEN);
                 }),
-                waitMs(50),
+                waitMs(200),
                 instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
                     r.g.setMode(Gate.Mode.CLOSE);
                     shooting = false;
+                    hoodActive = false;
                 })
         );
     }

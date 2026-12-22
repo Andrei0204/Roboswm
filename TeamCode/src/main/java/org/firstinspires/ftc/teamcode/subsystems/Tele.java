@@ -57,9 +57,9 @@ public class Tele extends CommandOpMode {
      * LEAD_S = loop delay + servo response. Tune: spin the robot in place and raise LEAD_S until
      * the turret stops trailing the goal. 0 = off.
      */
-    public static double TURRET_LEAD_S = 0.08;
+    public static double TURRET_LEAD_S = 1;
     /** Switch for the turret feedforward above: false = aim with the current heading only. Tunable on the dashboard. */
-    public static boolean USE_TURRET_FF = false;
+    public static boolean USE_TURRET_FF = true;
     /** Last robot turn rate used for the prediction, rad/s (telemetry). */
     double omega = 0;
 
@@ -188,7 +188,6 @@ public class Tele extends CommandOpMode {
      * All per-loop subsystem updates, run directly (no scheduler/commands).
      */
     void update() {
-        r.p.setPos(anglepivot);
         is.updatePid();
         // RPM + hood are frozen from the press until the last ball is out: every ball, same shot.
         if (!shooting) shootcalc();
@@ -196,7 +195,11 @@ public class Tele extends CommandOpMode {
         turret();
         r.t.tester();
         r.l.tester();
-        r.p.tester();
+        // The hood only moves for a shot; otherwise the servo holds its last position.
+        if (hoodActive) {
+            r.p.setPos(anglepivot);
+            r.p.tester();
+        }
         rpmLight();
     }
 
@@ -225,19 +228,23 @@ public class Tele extends CommandOpMode {
 
     /** True from gate open to gate close. loop() puts the intake in SHOOT while it is true. */
     boolean shooting = false;
+    /** True from the trigger press to gate close: the only time the hood servo is commanded. */
+    boolean hoodActive = false;
 
-    /** Open gate + intake SHOOT, wait 400 ms, close gate. */
+    /** Open gate + set hood, 100 ms for the hood to arrive, intake SHOOT for 400 ms, close gate. */
     private Command launch() {
         return sequential(
                 instant(() -> {
+                    hoodActive = true;
                     r.g.setMode(Gate.Mode.OPEN);
                 }),
-                waitMs(100),
+                waitMs(200),
                 instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
                     r.g.setMode(Gate.Mode.CLOSE);
                     shooting = false;
+                    hoodActive = false;
                 })
         );
     }

@@ -16,7 +16,6 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
  * TWO MOTORS: both turn the same flywheel, so they always get the same power. The speed is
  * read from "launcherp" only (they are mechanically linked, so both turn at the same speed);
  * the second motor does not need an encoder cable.
- * kV, kS and kP below were measured with ONE motor: calibrate them again.
  *
  * MEASUREMENT
  *  - rawRpm: hub velocity. The hub measures it itself, so it has no timing error from our loop,
@@ -26,56 +25,35 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
  *    (The old code divided encoder ticks by our own loop time; 1 ms of loop jitter was already
  *    ~24 RPM of error, as big as the ready tolerance.)
  *
- * CONTROL (all power terms scaled by NOMINAL_VOLTAGE / battery, so a fresh or tired
- * battery gives the same speed):
- *  - more than BANG_BANG_RPM below target -> full power (spin-up, recovery after a ball)
- *  - more than BRAKE_OVER_RPM above target -> BRAKE_POWER
- *  - otherwise power = kS + kV*target + kP*error + kI*integral
- *    kI removes the steady error that friction / a warm motor leave (the old code had kI = 0).
- *
+ * CONTROL (same as FTC 23849's Shooter + PIDFController): one PIDF all the time, no bang-bang,
+ * no special brake power, no voltage cap:
+ *    power = (kP*error + kI*integral + kD*derivative + kS + kV*target) * NOMINAL_VOLTAGE / battery
+ *  - the PIDF is limited to -1..1 before the battery correction, and the result again after it
+ *  - the integral stops growing while the output is maxed out, and adds at most I_MAX_POWER
+ *  - target 0 -> PIDF reset, power 0 (flywheel coasts)
+ *  
  * READY: avgRpm within READY_TOL_RPM of the target, without a break, for READY_HOLD_MS.
  */
 @Config
 public class Launcher {
-    // ---- Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm (calibration step 1) ----
-    // Best line through the measured points (2180 rpm 0.790, 2376 rpm 0.891, 2636 rpm 0.978).
-    // kS is negative only because this line is fitted to 2100..2700 rpm; it is never used below that.
-    public static double kV = 0.00024;
+    // ---- Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm ----
+    // OUR values, not 23849's: they depend on the flywheel, gearing and motors.
+    // 0.000264 at 13.2 V is the same as the old 0.00024 at 12 V.
+    public static double kV = 0.00019;
     public static double kS = 0;
-    // ---- Feedback (calibration step 2) ----
-    // 0.001..0.004 all held steady on the robot (no oscillation); the highest one recovers
-    // fastest after a ball. With it the steady error is ~4 rpm, so no integral is needed.
-    public static double kP = 0.002;
-    public static double kI = 0.1;
-    /** The integral only grows this close to the target (not during spin-up / recovery). */
-    public static double I_ZONE_RPM = 60;
+    // ---- Feedback ----
+    // 23849 use 0.00655 per tick/s. In our unit: 0.00655 * 28 ticks / 60 s = 0.00306 per RPM.
+    public static double kP = 0.003;
+    public static double kI = 0;
+    public static double kD = 0;
     /** The most power the integral may add or remove. */
-    public static double I_MAX_POWER = 0.1;
+    public static double I_MAX_POWER = 0.2;
 
-    public static double BANG_BANG_RPM = 40;
-    public static double BRAKE_OVER_RPM = 50;
-    public static double BRAKE_POWER = -0.1;
-
-    public static double NOMINAL_VOLTAGE = 12;
-    /**
-     * Most voltage the motors ever get (power capped at MAX_VOLTS / battery). Full power after a
-     * ball is then the same on a 13 V and a 12 V battery, so the balls after the first leave the
-     * same way on any charge. 0 = no cap (full battery voltage).
-     */
-    public static double MAX_VOLTS = 14.0;
-    /**
-     * Battery read this often; filtered so one sag under load does not jerk the power.
-     * A volley lasts ~450 ms and the battery sags during it, so the filter must follow within
-     * ~100 ms (the old 100 ms / 0.3 took ~300 ms and was still using the pre-volley voltage).
-     */
-    public static long VOLTAGE_READ_MS = 40;
-    public static double VOLTAGE_FILTER = 0.5;
-    /**
-     * A new power is only sent to the motors when it differs from the last one sent by at least
-     * this much (each write is a ~2 ms hub command, x2 motors). The speed loop corrects the small
-     * leftover. 0 = send every loop. Stopping (power 0) is always sent right away.
-     */
-    public static double POWER_DEADBAND = 0.005;
+    /** Battery voltage the gains are written for (23849 use 13.2). Change it only together with kV. */
+    public static double NOMINAL_VOLTAGE = 13;
+    /** Battery read this often, slowly filtered: new = 0.8 * old + 0.2 * reading. */
+    public static long VOLTAGE_READ_MS = 250;
+    public static double VOLTAGE_FILTER = 0.2;
     /** Less recovery voltage than this (volts above what holding the target needs) = warn. */
     public static double LOW_HEADROOM_VOLTS = 1.0;
 
@@ -95,10 +73,9 @@ public class Launcher {
     private double rawRpm = 0;
     private double avgRpm = 0;
     private double ripple = 0;      // max - min of rawRpm over the window (noise / oscillation)
-    private double integral = 0;
+    private double integral = 0;    // sum of error * dt
+    private double lastError = 0;
     private double lastPower = 0;   // power actually sent to the motors
-    private boolean powerSent = false;
-    private double lastMaxPower = 1;
     private long lastTime = 0;
     private long readySince = -1;
     private boolean readyNow = false;
@@ -135,7 +112,6 @@ public class Launcher {
 
     public void setTargetRPM(double rpm) {
         if (Double.isNaN(rpm)) return;
-        if (Math.abs(rpm - target) > I_ZONE_RPM) integral = 0; // new speed: old correction no longer fits
         target = rpm;
     }
 
@@ -185,8 +161,7 @@ public class Launcher {
      * flywheel back up after a ball. Small = the balls after the first leave slower.
      */
     public double getHeadroomVolts() {
-        double avail = MAX_VOLTS > 0 ? Math.min(MAX_VOLTS, voltage) : voltage;
-        return avail - getHoldVolts();
+        return voltage - getHoldVolts();
     }
 
     /** True when the battery is too low to recover properly at the current target. */
@@ -241,7 +216,7 @@ public class Launcher {
      * Only meaningful when the speed is steady and the power is not maxed out. NaN otherwise.
      */
     public double suggestKV() {
-        if (avgRpm < 300 || lastPower <= 0 || lastPower >= lastMaxPower - 0.001 || ripple > 60) return Double.NaN;
+        if (avgRpm < 300 || lastPower <= 0 || lastPower >= 0.999 || ripple > 60) return Double.NaN;
         return (getPowerAtNominal() - kS) / avgRpm;
     }
 
@@ -255,10 +230,31 @@ public class Launcher {
 
     // ------------------------------------------------------------------ loop
 
+    /** Same order as 23849's Shooter.update(): battery, velocity, flywheel. */
     private void update() {
         long now = System.nanoTime();
-        measure(now);
+        updateBatteryVoltage(now);
+        readVelocity(now);
+        updateReady(now);
 
+        if (target != 0) runFlywheel(now);
+        else stopFlywheel();
+    }
+
+    private void runFlywheel(long now) {
+        setPower(compensateVoltage(pidf(now)));
+    }
+
+    private void stopFlywheel() {
+        resetPid();
+        setPower(0);
+    }
+
+    private double compensateVoltage(double power) {
+        return clamp(power * NOMINAL_VOLTAGE / voltage, -1, 1);
+    }
+
+    private void updateReady(long now) {
         boolean inTol = target != 0 && Math.abs(target - avgRpm) <= READY_TOL_RPM;
         if (inTol) {
             if (readySince < 0) readySince = now;
@@ -266,49 +262,48 @@ public class Launcher {
             readySince = -1;
         }
         readyNow = inTol && (now - readySince) / 1_000_000L >= READY_HOLD_MS;
-
-        if (target == 0) {
-            setPower(0);
-            integral = 0;
-            lastTime = 0;
-            return;
-        }
-
-        double dt = lastTime == 0 ? 0 : Math.min((now - lastTime) / 1e9, 0.1);
-        lastTime = now;
-        double error = target - rawRpm;
-        double volts = readVoltage();
-        double comp = NOMINAL_VOLTAGE / volts;
-        double maxPower = MAX_VOLTS > 0 ? Math.min(1.0, MAX_VOLTS / volts) : 1.0;
-        lastMaxPower = maxPower;
-
-        double power;
-        if (error > BANG_BANG_RPM) {
-            power = maxPower;                 // integral kept as it is (not grown, not dropped)
-        } else if (error < -BRAKE_OVER_RPM) {
-            power = BRAKE_POWER;
-        } else {
-            if (kI > 0 && Math.abs(error) < I_ZONE_RPM) {
-                double max = I_MAX_POWER / kI;
-                integral = clamp(integral + error * dt, -max, max);
-            }
-            power = (kS + kV * target + kP * error + kI * integral) * comp;
-            power = Math.max(0, power);
-        }
-        setPower(clamp(power, -1, maxPower));
     }
 
-    /** Sends p to both motors, unless it is within POWER_DEADBAND of what they already have. */
+    /** One PIDF step, as in 23849's PIDFController. Returns power for a NOMINAL_VOLTAGE battery. */
+    private double pidf(long now) {
+        double error = target - rawRpm;
+        // First step after a stop: no time has passed yet, so no I and no D.
+        double dt = lastTime == 0 ? 0 : (now - lastTime) / 1e9;
+        double derivative = dt > 0 ? (error - lastError) / dt : 0;
+        lastTime = now;
+        lastError = error;
+
+        double ff = kV * target + kS * Math.signum(target);
+        double withoutI = kP * error + kD * derivative + ff;
+
+        double output = withoutI + kI * integral;
+        boolean pushingPastMax = output >= 1 && error > 0;
+        boolean pushingPastMin = output <= -1 && error < 0;
+        if (!pushingPastMax && !pushingPastMin) integral += error * dt;
+
+        if (kI != 0) {
+            double max = I_MAX_POWER / Math.abs(kI);
+            integral = clamp(integral, -max, max);
+        } else {
+            integral = 0;
+        }
+        return clamp(withoutI + kI * integral, -1, 1);
+    }
+
+    private void resetPid() {
+        integral = 0;
+        lastError = 0;
+        lastTime = 0;
+    }
+
+    /** Both motors turn the same flywheel: same power, sent every loop. */
     private void setPower(double p) {
-        boolean stop = p == 0 && lastPower != 0;
-        if (powerSent && !stop && Math.abs(p - lastPower) < POWER_DEADBAND) return;
         lastPower = p;
-        powerSent = true;
         motor.setPower(p);
         motor2.setPower(p);
     }
 
-    private void measure(long now) {
+    private void readVelocity(long now) {
         rawRpm = motor.getVelocity() / TICKS_PER_REV * 60.0 * GEAR;
 
         bufT[bufHead] = now;
@@ -332,20 +327,16 @@ public class Launcher {
         ripple = max - min;
     }
 
-    /** Battery voltage, filtered. */
-    private double readVoltage() {
-        if (battery == null) return NOMINAL_VOLTAGE;
-        long now = System.nanoTime();
-        if (!voltageValid || now - lastVoltageRead > VOLTAGE_READ_MS * 1_000_000L) {
-            lastVoltageRead = now;
-            double v = battery.getVoltage();
-            if (v > 7) {
-                if (Double.isNaN(minRawVoltage) || v < minRawVoltage) minRawVoltage = v;
-                voltage = voltageValid ? voltage + VOLTAGE_FILTER * (v - voltage) : v;
-                voltageValid = true;
-            }
-        }
-        return voltage;
+    /** Runs every loop, also while stopped, so the voltage is already right at spin-up. */
+    private void updateBatteryVoltage(long now) {
+        if (battery == null) return;
+        if (voltageValid && now - lastVoltageRead <= VOLTAGE_READ_MS * 1_000_000L) return;
+        lastVoltageRead = now;
+        double v = battery.getVoltage();
+        if (v <= 7) return; // bad reading
+        if (Double.isNaN(minRawVoltage) || v < minRawVoltage) minRawVoltage = v;
+        voltage = voltageValid ? voltage + VOLTAGE_FILTER * (v - voltage) : v;
+        voltageValid = true;
     }
 
     private static double clamp(double v, double lo, double hi) {

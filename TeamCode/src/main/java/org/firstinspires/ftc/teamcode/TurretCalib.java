@@ -20,6 +20,12 @@ import org.firstinspires.ftc.teamcode.subsystems.Launch.Turret;
  *   X = "turret points exactly LEFT now"    (+90 deg)
  *   B = "turret points exactly RIGHT now"   (-90 deg)
  *
+ * Check with the real Turret code (same math as Tele: SERVO_CENTER, SERVO_TRAVEL_DEG, REVERSED):
+ *   Left bumper  = go to +90 (LEFT mark)
+ *   Right bumper = go to -90 (RIGHT mark)
+ *   Y            = go to 0   (FRONT mark)
+ * Any dpad press goes back to moving by hand, starting from where the turret is.
+ *
  * After A + X + B the telemetry shows the values to put in Turret. If the result says
  * REVERSED = true, set that too. Approach every mark from the SAME direction (e.g. always
  * from lower positions) so gear backlash does not change the result.
@@ -37,20 +43,40 @@ public class TurretCalib extends LinearOpMode {
         waitForStart();
 
         double pos = 0.5;
+        boolean codeMode = false; // true = the angle buttons drive, through Turret's own code
         double front = Double.NaN, left = Double.NaN, right = Double.NaN;
 
         while (opModeIsActive()) {
-            if (gamepad1.dpadUpWasPressed()) pos += 0.05;
-            if (gamepad1.dpadDownWasPressed()) pos -= 0.05;
-            if (gamepad1.dpadRightWasPressed()) pos += 0.002;
-            if (gamepad1.dpadLeftWasPressed()) pos -= 0.002;
-            pos = Math.max(0, Math.min(1, pos));
-            t.setRawServo(pos);
+            double goTo = Double.NaN;
+            if (gamepad1.leftBumperWasPressed()) goTo = 90;
+            if (gamepad1.rightBumperWasPressed()) goTo = -90;
+            if (gamepad1.yWasPressed()) goTo = 0;
+            if (!Double.isNaN(goTo)) {
+                t.setTargetDegrees(goTo);
+                codeMode = true;
+            }
+
+            double step = 0;
+            if (gamepad1.dpadUpWasPressed()) step += 0.05;
+            if (gamepad1.dpadDownWasPressed()) step -= 0.05;
+            if (gamepad1.dpadRightWasPressed()) step += 0.002;
+            if (gamepad1.dpadLeftWasPressed()) step -= 0.002;
+            if (step != 0) codeMode = false;
+
+            if (codeMode) {
+                t.tester();
+                pos = t.getServoPosition(); // so A / X / B and the dpad continue from here
+            } else {
+                pos = Math.max(0, Math.min(1, pos + step));
+                t.setRawServo(pos);
+            }
 
             if (gamepad1.aWasPressed()) front = pos;
             if (gamepad1.xWasPressed()) left = pos;
             if (gamepad1.bWasPressed()) right = pos;
 
+            telemetry.addData("mode", codeMode
+                    ? String.format("CODE: going to %+.0f deg", t.getTargetDegrees()) : "BY HAND (dpad)");
             telemetry.addData("servo position", "%.3f", pos);
             telemetry.addData("FRONT (A)", "%.3f", front);
             telemetry.addData("LEFT +90 (X)", "%.3f", left);

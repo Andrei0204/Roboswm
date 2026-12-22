@@ -24,7 +24,7 @@ public class teleoptest extends OpMode {
     @Override
     public void loop() {
 //        servo2.setPosition(test);
-        servo1.setPosition(test);
+         servo1.setPosition(test);
 
     }
 }

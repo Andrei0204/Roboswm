@@ -264,7 +264,7 @@ public class ShooterTuneTele extends CommandOpMode {
                 instant(() -> {
                     r.g.setMode(Gate.Mode.OPEN);
                 }),
-                waitMs(50),
+                waitMs(150),
                 instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
