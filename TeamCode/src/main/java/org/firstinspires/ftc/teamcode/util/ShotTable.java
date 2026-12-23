@@ -51,10 +51,10 @@ public final class ShotTable {
         // ---------------- REAR ----------------
         // PLACEHOLDERS copied from front: replace with measured rear shots
         // (ShooterTuneTele, press B for REAR, copy the TABLE LINE as addRear(...)).
-        addRear(55, 2300 , 0.26 );
-        addRear(48.8, 2300 , 0.26 );
-        addRear(43, 2300 , 0.24 );
-        addRear(38, 2300 , 0.2 );
+        addRear(46.4, 2290, 0.279);
+        addRear(52.2, 2340, 0.319);
+        addRear(56.5, 2390, 0.329);
+        addRear(63.1, 2440, 0.339);
     }
 //
 //        add(56.5, 2440 , 0.46);

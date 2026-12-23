@@ -43,7 +43,7 @@ public class Launcher {
     public static double kS = 0;
     // ---- Feedback ----
     // 23849 use 0.00655 per tick/s. In our unit: 0.00655 * 28 ticks / 60 s = 0.00306 per RPM.
-    public static double kP = 0.003;
+    public static double kP = 0.0029;
     public static double kI = 0;
     public static double kD = 0;
     /** The most power the integral may add or remove. */

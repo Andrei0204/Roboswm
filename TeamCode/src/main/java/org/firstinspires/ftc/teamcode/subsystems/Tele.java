@@ -22,6 +22,7 @@ import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.ivy.behaviors.BlockedBehavior;
 import com.pedropathing.ivy.behaviors.ConflictBehavior;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.OpModeStorage;
@@ -50,18 +51,22 @@ public class Tele extends CommandOpMode {
     public static double TURRET_MIN_DIST = 15;
     // Turret pivot offset from the robot center, robot frame (x forward, y left), inches. Tune from your CAD.
     public static double TURRET_OFFSET_X = -2.6, TURRET_OFFSET_Y = 0;
-    
+
     /**
      * Predictive feedforward for the turret: aims for the robot heading LEAD_S seconds from now
      * (heading + omega * LEAD_S), so the turret doesn't lag behind while the robot turns.
      * LEAD_S = loop delay + servo response. Tune: spin the robot in place and raise LEAD_S until
      * the turret stops trailing the goal. 0 = off.
      */
-    public static double TURRET_LEAD_S = 1;
+    public static double TURRET_LEAD_S = 0.08;
     /** Switch for the turret feedforward above: false = aim with the current heading only. Tunable on the dashboard. */
     public static boolean USE_TURRET_FF = true;
     /** Last robot turn rate used for the prediction, rad/s (telemetry). */
-    double omega = 0;
+    public static double TURRET_VEL_LEAD_S = 0.5;
+    /** Switch for the driving speed compensation above: false = aim from the current position. Tunable on the dashboard. */
+    public static boolean USE_TURRET_VEL_FF = false;
+    /** Last robot velocity used for the prediction: field x/y in/s, turn rate rad/s. */
+    double vx = 0, vy = 0, omega = 0;
 
     boolean flowerDown = false;
     boolean lastFlowerBtn = false;
@@ -218,6 +223,9 @@ public class Tele extends CommandOpMode {
         telemetry.addData("turn rate deg/s", "%.0f", Math.toDegrees(omega));                    ///optional putin?
         telemetry.addData("turret lead deg", "%.1f", -Math.toDegrees(turretLead()));
         telemetry.addData("turret FF", USE_TURRET_FF ? "ON" : "OFF");
+        telemetry.addData("turret vel FF", USE_TURRET_VEL_FF ? "ON" : "OFF");
+        telemetry.addData("robot vel x,y in/s", "%.1f, %.1f", vx, vy);
+        telemetry.addData("turret vel lead x,y in", "%.1f, %.1f", vx * velocityLeadTime(), vy * velocityLeadTime());
         telemetry.update();
     }
 
@@ -279,22 +287,41 @@ public class Tele extends CommandOpMode {
     double turretLead() {
         return USE_TURRET_FF ? omega * TURRET_LEAD_S : 0;
     }
+    /** Seconds of driving predicted by the velocity compensation (0 when the switch is off). */
+    double velocityLeadTime() {
+        return USE_TURRET_VEL_FF ? TURRET_VEL_LEAD_S : 0;
+    }
+
+    void updateVelocity() {
+        Velocity velocity = follower.localizer.velocity();
+        vx = velocity.vx;
+        vy = velocity.vy;
+        omega = velocity.omega;
+    }
+
+    Pose futureTurretPose() {
+        double time = velocityLeadTime();
+        return new Pose(
+                turpose.x() + vx * time,
+                turpose.y() + vy * time,
+                robopose.heading() + turretLead()
+        );
+    }
 
     void turret() {
+        if (USE_TURRET_FF || USE_TURRET_VEL_FF) {
+            updateVelocity();
+        }
 
-        // Aim from the turret's own position, not from the robot center.
         Pose aim = Goal;
-        double dx = aim.x() - turpose.x();
-        double dy = aim.y() - turpose.y();
-        // Too close to the goal: stop tracking (turret keeps its last commanded angle).
-        if (Math.hypot(dx, dy) < TURRET_MIN_DIST) return;
-        // Field-frame bearing from the turret to the goal.
+        Pose future = futureTurretPose();
+        double dx = aim.x() - future.x();
+        double dy = aim.y() - future.y();
+        if (Math.hypot(aim.x() - turpose.x(), aim.y() - turpose.y()) < TURRET_MIN_DIST || Math.hypot(dx, dy) < TURRET_MIN_DIST) return;
         double theta = Math.atan2(dy, dx);
 
         anglenou = theta;
-        omega = follower.localizer.velocity().omega;
-        double futureHeading = robopose.heading() + turretLead();
-        anglenorm = theta - futureHeading;
+        anglenorm = theta - future.heading();
 
         // Wrap to [-180, 180] degrees.
         while (anglenorm > Math.PI) anglenorm -= 2 * Math.PI;
