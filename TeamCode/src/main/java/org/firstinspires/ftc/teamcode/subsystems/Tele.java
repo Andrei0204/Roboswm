@@ -63,19 +63,21 @@ public class Tele extends CommandOpMode {
     /** How fast omega changes (rad/s^2), and the average loop time (s). */
     /** Better turret feedforward for spinning fast. false = the old one (omega * TURRET_LEAD_S). */
     public static boolean USE_FAST_SPIN_FF = false;
-    double alpha = 0, loopTime = 0.02;
+    double alpha = 0, loopTime = 0.06;
     long lastVelNs = 0;
 
     /** Driving acceleration for the turret (only the turret, not RPM / hood). false = speed only. */
-    public static boolean USE_TURRET_ACCEL_FF = false;
+    public static boolean USE_TURRET_ACCEL_FF = true;
+
+    public static double DEADBAND_TRUE = 2;
     /** Low pass filter of the acceleration, s. Bigger = calmer turret, but reacts later. */
-    public static double ACCEL_LPF_S = 0.05;
+    public static double ACCEL_LPF_S = 0.7;
     /** Filtered driving acceleration, field x/y, in/s^2. */
     double ax = 0, ay = 0;
     /** Switch for the turret feedforward above: false = aim with the current heading only. Tunable on the dashboard. */
     public static boolean USE_TURRET_FF = true;
     /** Last robot turn rate used for the prediction, rad/s (telemetry). */
-    public static double TURRET_VEL_LEAD_S = 0.4;
+    public static double TURRET_VEL_LEAD_S = 0.5;
     /** Switch for the driving speed compensation above: false = aim from the current position. Tunable on the dashboard. */
     public static boolean USE_TURRET_VEL_FF = true;
     /**
@@ -97,7 +99,8 @@ public class Tele extends CommandOpMode {
      * It ignores the real distance (on RED it covered y 56..76), so it is OFF by default.
      */
     public static boolean FAR_SIDE_MIN_SHOT = false;
-    public static double PUTERE = 1.3;
+    public static double PUTERE = 2;
+
 
 
     RoboModules r;
@@ -393,7 +396,7 @@ public class Tele extends CommandOpMode {
         while (anglenorm < -Math.PI) anglenorm += 2 * Math.PI;
 
         double cmdDeg = Math.toDegrees(anglenorm);
-        r.t.setTargetDegrees(cmdDeg, USE_FAST_SPIN_FF ? 0.15 : Turret.DEADBAND_DEG); // small = no visible steps
+        r.t.setTargetDegrees(cmdDeg, USE_FAST_SPIN_FF ? DEADBAND_TRUE : Turret.DEADBAND_DEG); // small = no visible steps
     }
     Boolean lastAudSide = null;
 

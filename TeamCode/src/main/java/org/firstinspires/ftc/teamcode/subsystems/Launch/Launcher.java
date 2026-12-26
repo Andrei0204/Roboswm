@@ -31,7 +31,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
  *  - the PIDF is limited to -1..1 before the battery correction, and the result again after it
  *  - the integral stops growing while the output is maxed out, and adds at most I_MAX_POWER
  *  - target 0 -> PIDF reset, power 0 (flywheel coasts)
- *  
+ *
  * READY: avgRpm within READY_TOL_RPM of the target, without a break, for READY_HOLD_MS.
  */
 @Config
@@ -247,7 +247,7 @@ public class Launcher {
     }
 
     private void runFlywheel(long now) {
-        setPower(compensateVoltage(pidf(now)));
+        setPower(-compensateVoltage(pidf(now)));
     }
 
     private void stopFlywheel() {
