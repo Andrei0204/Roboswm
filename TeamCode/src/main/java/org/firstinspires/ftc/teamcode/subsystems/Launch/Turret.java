@@ -108,10 +108,15 @@ public class Turret {
     }
 
     public void setTargetDegrees(double degrees) {
+        setTargetDegrees(degrees, DEADBAND_DEG);
+    }
+
+    /** Same, with its own deadband (Tele uses a small one, so the turret moves smoothly while spinning). */
+    public void setTargetDegrees(double degrees, double deadband) {
         if (Double.isNaN(degrees)) return;
         double t = limit(degrees, enabled ? target : 0);
         // Deadband: ignore changes smaller than DEADBAND_DEG from the last accepted target.
-        if (!enabled || Math.abs(t - target) >= DEADBAND_DEG) target = t;
+        if (!enabled || Math.abs(t - target) >= deadband) target = t;
         enabled = true;
     }
 

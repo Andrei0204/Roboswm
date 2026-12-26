@@ -31,6 +31,7 @@ import org.firstinspires.ftc.teamcode.subsystems.Intake.Flower;
 import org.firstinspires.ftc.teamcode.subsystems.Intake.IntakeSystem;
 import org.firstinspires.ftc.teamcode.subsystems.Launch.Gate;
 import org.firstinspires.ftc.teamcode.subsystems.Launch.Launcher;
+import org.firstinspires.ftc.teamcode.subsystems.Launch.Turret;
 
 import org.firstinspires.ftc.teamcode.util.Alliance;
 import org.firstinspires.ftc.teamcode.util.CommandOpMode;
@@ -59,6 +60,18 @@ public class Tele extends CommandOpMode {
      * the turret stops trailing the goal. 0 = off.
      */
     public static double TURRET_LEAD_S = 0.08;
+    /** How fast omega changes (rad/s^2), and the average loop time (s). */
+    /** Better turret feedforward for spinning fast. false = the old one (omega * TURRET_LEAD_S). */
+    public static boolean USE_FAST_SPIN_FF = false;
+    double alpha = 0, loopTime = 0.02;
+    long lastVelNs = 0;
+
+    /** Driving acceleration for the turret (only the turret, not RPM / hood). false = speed only. */
+    public static boolean USE_TURRET_ACCEL_FF = false;
+    /** Low pass filter of the acceleration, s. Bigger = calmer turret, but reacts later. */
+    public static double ACCEL_LPF_S = 0.05;
+    /** Filtered driving acceleration, field x/y, in/s^2. */
+    double ax = 0, ay = 0;
     /** Switch for the turret feedforward above: false = aim with the current heading only. Tunable on the dashboard. */
     public static boolean USE_TURRET_FF = true;
     /** Last robot turn rate used for the prediction, rad/s (telemetry). */
@@ -84,6 +97,7 @@ public class Tele extends CommandOpMode {
      * It ignores the real distance (on RED it covered y 56..76), so it is OFF by default.
      */
     public static boolean FAR_SIDE_MIN_SHOT = false;
+    public static double PUTERE = 1.3;
 
 
     RoboModules r;
@@ -137,9 +151,10 @@ public class Tele extends CommandOpMode {
     @Override
     public void loop() {
         robopose = follower.pose();
-        turpose = getTurretPose(robopose);
         autoSwitchGoal();
         follower.update();
+        if (USE_FAST_SPIN_FF) robopose = follower.pose(); // the pose just measured, not the last loop's
+        turpose = getTurretPose(robopose);
         Scheduler.execute();
         teleopdrive();
         update();
@@ -232,10 +247,12 @@ public class Tele extends CommandOpMode {
         telemetry.addData("turret angle deg", "%.1f", r.t.getRawAngleDegrees());
         telemetry.addData("turn rate deg/s", "%.0f", Math.toDegrees(omega));                    ///optional putin?
         telemetry.addData("turret lead deg", "%.1f", -Math.toDegrees(turretLead()));
+        telemetry.addData("fast spin FF", USE_FAST_SPIN_FF ? "ON" : "OFF");
         telemetry.addData("turret FF", USE_TURRET_FF ? "ON" : "OFF");
         telemetry.addData("turret vel FF", USE_TURRET_VEL_FF ? "ON" : "OFF");
         telemetry.addData("robot vel x,y in/s", "%.1f, %.1f", vx, vy);
-        telemetry.addData("turret vel lead x,y in", "%.1f, %.1f", vx * velocityLeadTime(), vy * velocityLeadTime());
+        telemetry.addData("robot accel x,y in/s2", "%.0f, %.0f", ax, ay);
+        telemetry.addData("turret drive lead x,y in", "%.1f, %.1f", driveShift(vx, ax), driveShift(vy, ay));
         telemetry.update();
     }
 
@@ -298,30 +315,64 @@ public class Tele extends CommandOpMode {
 
     /** Heading change predicted by the turret feedforward, rad (0 when the switch is off). */
     double turretLead() {
-        return USE_TURRET_FF ? omega * TURRET_LEAD_S : 0;
+        if (!USE_TURRET_FF) return 0;
+        if (!USE_FAST_SPIN_FF) return omega * TURRET_LEAD_S;
+        double t = TURRET_LEAD_S + loopTime / 2; // a command is held a whole loop: half a loop old on average
+        return omega * t + alpha * t * t / 2;
     }
-    /** Seconds of driving predicted by the velocity compensation (0 when the switch is off). */
-    double velocityLeadTime() {
-        return USE_TURRET_VEL_FF ? TURRET_VEL_LEAD_S : 0;
-    }
-
-    /** Same, for the flywheel RPM and the hood. */
+    /** Seconds of driving predicted for the flywheel RPM and the hood (0 when the switch is off). */
     double shotLeadTime() {
         return USE_SHOT_VEL_FF ? TURRET_VEL_LEAD_S : 0;
     }
 
     void updateVelocity() {
         Velocity velocity = follower.localizer.velocity();
+        double lastVx = vx, lastVy = vy;
         vx = velocity.vx;
         vy = velocity.vy;
+        double lastOmega = omega;
         omega = velocity.omega;
+
+        long now = System.nanoTime();
+        double dt = (now - lastVelNs) / 1e9;
+        if (lastVelNs != 0 && dt < 0.25) {
+            alpha += dt / (dt + 0.05) * ((omega - lastOmega) / dt - alpha); // smoothed over about 50 ms
+            loopTime += 0.1 * (dt - loopTime);
+
+            // a = (v now - v before) / dt, then low pass filter: a += k * (new - a)
+            double k = dt / (dt + ACCEL_LPF_S);
+            ax += k * ((vx - lastVx) / dt - ax);
+            ay += k * ((vy - lastVy) / dt - ay);
+        }
+        lastVelNs = now;
+    }
+
+    /**
+     * How far (in) driving moves the aim on one axis, v = speed, a = acceleration:
+     *   until the ball leaves (t):  v*t + a*t^2/2
+     *   while the ball flies:       (v + a*t) * flight   (it keeps the speed it left with)
+     */
+    double driveShift(double v, double a) {
+        if (!USE_TURRET_VEL_FF) return 0;
+        if (!USE_TURRET_ACCEL_FF) a = 0;
+        double t = TURRET_LEAD_S, flight = TURRET_VEL_LEAD_S - t;
+        return v * t + a * t * t / 2 + (v + a * t) * flight;
     }
 
     Pose futureTurretPose() {
-        double time = velocityLeadTime();
+        double shiftX = driveShift(vx, ax), shiftY = driveShift(vy, ay);
+        if (USE_FAST_SPIN_FF) {
+            // The pivot is off center: spinning moves it, and the ball keeps that speed while it flies.
+            Pose p = getTurretPose(new Pose(robopose.x(), robopose.y(), robopose.heading() + turretLead()));
+            double flight = TURRET_VEL_LEAD_S - TURRET_LEAD_S;
+            return new Pose(
+                    p.x() + shiftX - omega * (p.y() - robopose.y()) * flight,
+                    p.y() + shiftY + omega * (p.x() - robopose.x()) * flight,
+                    p.heading());
+        }
         return new Pose(
-                turpose.x() + vx * time,
-                turpose.y() + vy * time,
+                turpose.x() + shiftX,
+                turpose.y() + shiftY,
                 robopose.heading() + turretLead()
         );
     }
@@ -342,7 +393,7 @@ public class Tele extends CommandOpMode {
         while (anglenorm < -Math.PI) anglenorm += 2 * Math.PI;
 
         double cmdDeg = Math.toDegrees(anglenorm);
-        r.t.setTargetDegrees(cmdDeg);
+        r.t.setTargetDegrees(cmdDeg, USE_FAST_SPIN_FF ? 0.15 : Turret.DEADBAND_DEG); // small = no visible steps
     }
     Boolean lastAudSide = null;
 
@@ -361,7 +412,7 @@ public class Tele extends CommandOpMode {
     public void teleopdrive() {
         follower.manual(-gamepad1.left_stick_y,
                 -gamepad1.left_stick_x,
-                Math.abs(gamepad1.right_stick_x) < 0.2 ? 0 : -gamepad1.right_stick_x
+                Math.abs(gamepad1.right_stick_x) < 0.2 ? 0 : -gamepad1.right_stick_x * PUTERE
         );
     }
 
