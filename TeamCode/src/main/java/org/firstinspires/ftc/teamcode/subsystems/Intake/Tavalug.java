@@ -21,6 +21,10 @@ public class Tavalug {
     public Mode getMode() {
         return mode;
     }
+    /** True while collecting (COLT included): the flower has to sit at UPP. */
+    public boolean isDown() {
+        return mode == Mode.COLLECT_POLLEN || mode == Mode.COLLECT_FLOARE || mode == Mode.COLT;
+    }
 
     public void setMode(Mode mode) {
         this.mode = mode;
@@ -49,9 +53,9 @@ public class Tavalug {
     public enum Mode {
         INIT(0.59), //0.7 buna
 
-
-        COLLECT_POLLEN(0.552),
-        COLLECT_FLOARE(0.552);// era 0.55 dar nu mergea mereu,
+        COLT(0.6),
+        COLLECT_POLLEN(0.56),
+        COLLECT_FLOARE(0.56);// era 0.55 dar nu mergea mereu,
         public double position;
 
         Mode(double position) {

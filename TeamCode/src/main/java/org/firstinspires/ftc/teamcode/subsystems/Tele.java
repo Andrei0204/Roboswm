@@ -48,7 +48,7 @@ public class Tele extends CommandOpMode {
     Pose turpose = null;
     public static boolean useShotTable = true;
     /** Turret tracking is disabled when the turret is closer than this (in) to the goal. Tunable on the dashboard. */
-    public static double TURRET_MIN_DIST = 15;
+    public static double TURRET_MIN_DIST = 16;
     // Turret pivot offset from the robot center, robot frame (x forward, y left), inches. Tune from your CAD.
     public static double TURRET_OFFSET_X = -2.6, TURRET_OFFSET_Y = 0;
 
@@ -62,9 +62,14 @@ public class Tele extends CommandOpMode {
     /** Switch for the turret feedforward above: false = aim with the current heading only. Tunable on the dashboard. */
     public static boolean USE_TURRET_FF = true;
     /** Last robot turn rate used for the prediction, rad/s (telemetry). */
-    public static double TURRET_VEL_LEAD_S = 0.5;
+    public static double TURRET_VEL_LEAD_S = 0.4;
     /** Switch for the driving speed compensation above: false = aim from the current position. Tunable on the dashboard. */
-    public static boolean USE_TURRET_VEL_FF = false;
+    public static boolean USE_TURRET_VEL_FF = true;
+    /**
+     * Same driving speed compensation for the flywheel RPM and the hood: the table is read with the distance
+     * from where the turret will be in TURRET_VEL_LEAD_S. false = use the current distance. Tunable on the dashboard.
+     */
+    public static boolean USE_SHOT_VEL_FF = true;
     /** Last robot velocity used for the prediction: field x/y in/s, turn rate rad/s. */
     double vx = 0, vy = 0, omega = 0;
 
@@ -82,7 +87,8 @@ public class Tele extends CommandOpMode {
 
 
     RoboModules r;
-    double distance;
+    /** Turret to goal, inches: the real one now, and the one used for RPM + hood (with the driving compensation). */
+    double distance, shotDistance;
     IntakeSystem is;
 
     Follower follower;
@@ -168,6 +174,7 @@ public class Tele extends CommandOpMode {
         else if (gamepad1.left_bumper) is.set(IntakeSystem.State.REVERSE);
         else if (packing) is.set(IntakeSystem.State.PACK);
         else is.set(IntakeSystem.State.OFF);
+        r.f.update(is.tavalug.isDown());
 
         // The goal never changes in the middle of a shot.
         if ((gamepad1.bWasPressed() || gamepad2.bWasPressed()) && !shooting) {
@@ -194,8 +201,9 @@ public class Tele extends CommandOpMode {
      */
     void update() {
         is.updatePid();
-        // RPM + hood are frozen from the press until the last ball is out: every ball, same shot.
-        if (!shooting) shootcalc();
+        updateVelocity(); // before shootcalc() and turret(): both use it
+        // RPM + hood keep updating during the shot too, so every ball is compensated while driving.
+        shootcalc();
         r.l.updateshooting(flywheelspeed);
         turret();
         r.t.tester();
@@ -211,6 +219,8 @@ public class Tele extends CommandOpMode {
     void telemetry() {
         telemetry.addData("idk",r.p.getPos());
         telemetry.addData("distance in", "%.1f", distance);
+        telemetry.addData("shot distance in", "%.1f", shotDistance);
+        telemetry.addData("shot vel FF", USE_SHOT_VEL_FF ? "ON" : "OFF");
         telemetry.addData("robot x,y", "%.1f, %.1f", robopose == null ? Double.NaN : robopose.x(),
                 robopose == null ? Double.NaN : robopose.y());
         telemetry.addData("turret x,y", "%.1f, %.1f", turpose == null ? Double.NaN : turpose.x(),
@@ -246,7 +256,7 @@ public class Tele extends CommandOpMode {
                     hoodActive = true;
                     r.g.setMode(Gate.Mode.OPEN);
                 }),
-                waitMs(200),
+                waitMs(250),
                 instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
@@ -257,18 +267,21 @@ public class Tele extends CommandOpMode {
         );
     }
     /**
-     * Sets flywheel RPM + hood from the distance to the goal when useShotTable is on.
+     * Sets flywheel RPM + hood from the distance to the goal when useShotTable is on,
+     * compensated for the driving speed (USE_SHOT_VEL_FF).
      */
     public void shootcalc() {
         if (!useShotTable || robopose == null || Goal == null) return;
         Pose aim = Goal;
         distance = Math.hypot(aim.x() - turpose.x(), aim.y() - turpose.y());
+        double lead = shotLeadTime();
+        shotDistance = Math.hypot(aim.x() - (turpose.x() + vx * lead), aim.y() - (turpose.y() + vy * lead));
         // Robot past the goal's y (y > goal y on audience, y < goal y on rear): use the smallest shot in the table.
         boolean aud = goalName().equals("AUDIENCE");
         boolean farSide = FAR_SIDE_MIN_SHOT && (aud ? robopose.y() > Goal.y() : robopose.y() < Goal.y());
         ShotTable.Shot shot = farSide
                 ? ShotTable.get(!aud, ShotTable.minDistance(!aud))
-                : ShotTable.get(!aud, Math.abs(distance));
+                : ShotTable.get(!aud, shotDistance);
         flywheelspeed = shot.rpm;
         anglepivot = Math.max(org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot.MIN,
                 Math.min(org.firstinspires.ftc.teamcode.subsystems.Launch.Pivot.MAX, shot.hood));
@@ -292,6 +305,11 @@ public class Tele extends CommandOpMode {
         return USE_TURRET_VEL_FF ? TURRET_VEL_LEAD_S : 0;
     }
 
+    /** Same, for the flywheel RPM and the hood. */
+    double shotLeadTime() {
+        return USE_SHOT_VEL_FF ? TURRET_VEL_LEAD_S : 0;
+    }
+
     void updateVelocity() {
         Velocity velocity = follower.localizer.velocity();
         vx = velocity.vx;
@@ -309,10 +327,6 @@ public class Tele extends CommandOpMode {
     }
 
     void turret() {
-        if (USE_TURRET_FF || USE_TURRET_VEL_FF) {
-            updateVelocity();
-        }
-
         Pose aim = Goal;
         Pose future = futureTurretPose();
         double dx = aim.x() - future.x();
@@ -332,12 +346,12 @@ public class Tele extends CommandOpMode {
     }
     Boolean lastAudSide = null;
 
-    /** Switches the goal when the robot crosses FAR_Y (audience side y < FAR_Y, rear side y > FAR_Y). B can still override in between. */
+    /** Picks the goal for the robot's side on the first loop, then switches it when the robot crosses FAR_Y (audience side y < FAR_Y, rear side y > FAR_Y). B can still override in between. */
     void autoSwitchGoal() {
         if (!AUTO_SIDE || robopose == null || Goal == null) return;
         if (shooting) return; // never in the middle of a shot
         boolean audSide = robopose.y() < FAR_Y;
-        if (lastAudSide != null && audSide != lastAudSide
+        if ((lastAudSide == null || audSide != lastAudSide)
                 && audSide != goalName().equals("AUDIENCE")) {
             Goal = ShootingCalc.other(alliance, Goal);
         }

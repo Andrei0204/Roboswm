@@ -26,7 +26,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
  *    ~24 RPM of error, as big as the ready tolerance.)
  *
  * CONTROL (same as FTC 23849's Shooter + PIDFController): one PIDF all the time, no bang-bang,
- * no special brake power, no voltage cap:
+ * no special brake power. Our addition: never more than MAX_VOLTS, so a full battery acts like a weak one:
  *    power = (kP*error + kI*integral + kD*derivative + kS + kV*target) * NOMINAL_VOLTAGE / battery
  *  - the PIDF is limited to -1..1 before the battery correction, and the result again after it
  *  - the integral stops growing while the output is maxed out, and adds at most I_MAX_POWER
@@ -43,17 +43,22 @@ public class Launcher {
     public static double kS = 0;
     // ---- Feedback ----
     // 23849 use 0.00655 per tick/s. In our unit: 0.00655 * 28 ticks / 60 s = 0.00306 per RPM.
-    public static double kP = 0.0029;
+    public static double kP = 0.0028;
     public static double kI = 0;
     public static double kD = 0;
     /** The most power the integral may add or remove. */
     public static double I_MAX_POWER = 0.2;
 
     /** Battery voltage the gains are written for (23849 use 13.2). Change it only together with kV. */
-    public static double NOMINAL_VOLTAGE = 13;
-    /** Battery read this often, slowly filtered: new = 0.8 * old + 0.2 * reading. */
-    public static long VOLTAGE_READ_MS = 250;
-    public static double VOLTAGE_FILTER = 0.2;
+    public static double NOMINAL_VOLTAGE = 13   ;
+    /**
+     * Most volts the flywheel may use, so it recovers after a ball the same way on a full and on a
+     * weak battery. Set it to about the lowest voltage seen while shooting on a weak battery.
+     */
+    public static double MAX_VOLTS = 10.7;
+    /** Battery read this often, lightly filtered: new = 0.5 * old + 0.5 * reading. false*/
+    public static long VOLTAGE_READ_MS = 40;
+    public static double VOLTAGE_FILTER = 0.4;
     /** Less recovery voltage than this (volts above what holding the target needs) = warn. */
     public static double LOW_HEADROOM_VOLTS = 1.0;
 
@@ -161,7 +166,7 @@ public class Launcher {
      * flywheel back up after a ball. Small = the balls after the first leave slower.
      */
     public double getHeadroomVolts() {
-        return voltage - getHoldVolts();
+        return Math.min(voltage, MAX_VOLTS) - getHoldVolts();
     }
 
     /** True when the battery is too low to recover properly at the current target. */
@@ -251,7 +256,8 @@ public class Launcher {
     }
 
     private double compensateVoltage(double power) {
-        return clamp(power * NOMINAL_VOLTAGE / voltage, -1, 1);
+        double volts = Math.min(power * NOMINAL_VOLTAGE, MAX_VOLTS);
+        return clamp(volts / voltage, -1, 1);
     }
 
     private void updateReady(long now) {

@@ -24,7 +24,8 @@ public class IntakeSystem {
         /** Spit balls back out through the intake. */
         REVERSE,
         /** Gate closed, balls pushed gently together against it. */
-        PACK
+        PACK,
+        COLT
     }
 
     // ---- SHOOT ----
@@ -73,6 +74,9 @@ public class IntakeSystem {
                 break;
             case COLLECT:
                 power(1, 0.4, Tavalug.Mode.COLLECT_POLLEN);
+                break;
+            case COLT   :
+                power(1, 0.4, Tavalug.Mode.COLT);
                 break;
             case COLLECT_FLOWER:
                 power(1, 0.4, Tavalug.Mode.COLLECT_FLOARE);

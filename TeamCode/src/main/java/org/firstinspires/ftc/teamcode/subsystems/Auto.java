@@ -31,8 +31,6 @@ public class Auto extends CommandOpMode {
     Pose robopose= null;
     Pose turpose=null;
     public static boolean useShotTable = true;
-    // Turret pivot offset from the robot center, robot frame (x forward, y left), inches. Tune from your CAD.
-    public static double TURRET_OFFSET_X = -2.7, TURRET_OFFSET_Y = 0;
     // Turret hold: when true, auto-aim is ignored and the turret stays at turretHoldAngle.
     public static boolean turretHold = false, useCurrentAngleForHold = true;
     public static double turretHoldAngle = 0;
@@ -49,10 +47,11 @@ public class Auto extends CommandOpMode {
 
         this.alliance = alliance;
         if (this.alliance == Alliance.RED)
-            Goal = ShootingCalc.RED_AUD;
+            Goal = ShootingCalc.RED_AUD_AUTO;
         else
             Goal = ShootingCalc.BLUE_REAR;
         turretHold = false;
+        useShotTable = true; // static: a stopped auto could have left it off
     }
 
 
@@ -91,8 +90,8 @@ public class Auto extends CommandOpMode {
         turpose = getTurretPose(pose);
         if (!enabled) return;
 
-        // RPM + hood are frozen while the gate is open: every ball, same shot.
-        if (!shooting) shootcalc();
+        // RPM + hood keep updating during the shot too, same as Tele.
+        shootcalc();
         r.l.updateshooting(flywheelspeed);
         turret();
         r.t.tester();
@@ -104,6 +103,7 @@ public class Auto extends CommandOpMode {
         }
         // Intake is set directly every loop, so shooting can never block or override it.
         is.set(shooting ? IntakeSystem.State.SHOOT : desiredIntake);
+        r.f.update(is.tavalug.isDown());
     }
 
     /** Selects the intake state; applied by update() every loop. */
@@ -111,17 +111,17 @@ public class Auto extends CommandOpMode {
         return sequential(instant(() -> desiredIntake = mode));
     }
     public void changegoal(){
-        Goal=ShootingCalc.other(alliance,Goal);
+        Goal=ShootingCalc.otherAuto(alliance,Goal);
     }
 
-    /** Open gate + set hood, 50 ms for the hood to arrive, intake SHOOT for 400 ms, close gate. */
+    /** Open gate + set hood, 250 ms for the hood to arrive (same as Tele), intake SHOOT for 400 ms, close gate. */
     public Command launch() {
         return sequential(
                 instant(() -> {
                     hoodActive = true;
                     r.g.setMode(Gate.Mode.OPEN);
                 }),
-                waitMs(200),
+                waitMs(250),
                 instant(()->      shooting = true),
                 waitMs(400),
                 instant(() -> {
@@ -186,8 +186,8 @@ public class Auto extends CommandOpMode {
         double h = robot.heading();
         double cos = Math.cos(h), sin = Math.sin(h);
         return new Pose(
-                robot.x() + TURRET_OFFSET_X * cos - TURRET_OFFSET_Y * sin,
-                robot.y() + TURRET_OFFSET_X * sin + TURRET_OFFSET_Y * cos,
+                robot.x() + Tele.TURRET_OFFSET_X * cos - Tele.TURRET_OFFSET_Y * sin,
+                robot.y() + Tele.TURRET_OFFSET_X * sin + Tele.TURRET_OFFSET_Y * cos,
                 h);
     }
 
@@ -200,6 +200,8 @@ public class Auto extends CommandOpMode {
         // Aim from the turret's own position, not from the robot center.
         double dx = Goal.x() - turpose.x();
         double dy = Goal.y() - turpose.y();
+        // Too close to the goal: stop tracking, the turret keeps its last angle (same limit as Tele).
+        if (Math.hypot(dx, dy) < Tele.TURRET_MIN_DIST) return;
         // Field-frame bearing from the turret to the goal.
         double theta = Math.atan2(dy, dx);
 

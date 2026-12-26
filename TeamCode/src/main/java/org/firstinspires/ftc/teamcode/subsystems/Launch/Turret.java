@@ -40,8 +40,8 @@ public class Turret {
     // The servo range (servoMinDeg()..servoMaxDeg(), about -220..220 with this gearing and center 0.5) is
     // ALSO applied on top, so a target the servos can't physically reach is never accepted
     // (before, MAX_DEG was 200 but the servos stop at 185: 185..200 was silently clamped).
-    public static double MIN_DEG = -200;
-    public static double MAX_DEG = 200;
+    public static double MIN_DEG = -195;
+    public static double MAX_DEG = 195;
 
     // Encoder ticks per turret degree = 8192 ticks/rev * 2.923 encoder revs per turret rev / 360.
     public static double    TICKS_PER_DEG = 8192 * 2.923 / 360.0;
@@ -109,24 +109,30 @@ public class Turret {
 
     public void setTargetDegrees(double degrees) {
         if (Double.isNaN(degrees)) return;
-        double t = limit(degrees);
+        double t = limit(degrees, enabled ? target : 0);
         // Deadband: ignore changes smaller than DEADBAND_DEG from the last accepted target.
         if (!enabled || Math.abs(t - target) >= DEADBAND_DEG) target = t;
         enabled = true;
     }
 
     /**
-     * Fits an angle into [MIN_DEG, MAX_DEG]. First tries the same direction shifted by
-     * a full turn (e.g. 120 -> -240), since that points the turret the same way.
+     * Fits an angle into [MIN_DEG, MAX_DEG]. The same direction can be reached a full turn apart
+     * (e.g. 185 and -175): takes the one closest to the current target, so with the goal behind
+     * the robot the turret continues past 180 instead of swinging 360 the other way.
      * If no equivalent fits (the gap between the limits), it stops at the nearest limit.
      */
-    private static double limit(double degrees) {
+    private static double limit(double degrees, double current) {
         double lo = Math.max(MIN_DEG, servoMinDeg());
         double hi = Math.min(MAX_DEG, servoMaxDeg());
         double a = degrees;
-        while (a > hi) a -= 360;
+        while (a - 360 >= lo) a -= 360;
         while (a < lo) a += 360;
-        if (a <= hi) return a;
+        if (a <= hi) { // a = the lowest equivalent angle in range
+            double best = a;
+            for (double c = a + 360; c <= hi; c += 360)
+                if (Math.abs(c - current) < Math.abs(best - current)) best = c;
+            return best;
+        }
 
         // Unreachable direction: go to whichever limit is closer (angle-wise).
         double toMax = Math.abs(wrap180(a - hi));

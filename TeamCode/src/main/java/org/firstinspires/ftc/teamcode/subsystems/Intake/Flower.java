@@ -14,6 +14,8 @@ public class Flower {
     //TODO 0.34,0.28,0.46
 
     Mode mode = Mode.UP;
+    /** Last value given to update(). */
+    private boolean intakeDown = false;
     public Flower(HardwareMap hardwareMap) {
         tv2 = hardwareMap.get(Servo.class, "flowers");
         setpos();
@@ -26,13 +28,21 @@ public class Flower {
         this.mode = mode;
         setpos();
     }
+    /** Call every loop: while the intake is down, a flower that is UP sits at UPP instead. */
+    public void update(boolean intakeDown) {
+        if (intakeDown == this.intakeDown) return;
+        this.intakeDown = intakeDown;
+        setpos();
+    }
+    /** Where the servo really goes: UP becomes UPP while the intake is down. */
+    private double targetPosition() {
+        return mode == Mode.UP && intakeDown ? Mode.UPP.position : mode.position;
+    }
     public void setpos(){
-        tv2.setPosition(mode.position);
+        tv2.setPosition(targetPosition());
     }
     public Command setcom(){
-        return instant(()->{
-            tv2.setPosition(mode.position);
-        });
+        return instant(this::setpos);
     }
     public Command setModeC(Mode mode)
     {
@@ -44,6 +54,7 @@ public class Flower {
 
     public enum Mode {
         UP(0.45), //0.7 buna
+        UPP(0.3 ), //0.7 buna
         /** Collects every ball (POLLEN and NECTAR). */
         DOWN(0.82); // vedem
 
