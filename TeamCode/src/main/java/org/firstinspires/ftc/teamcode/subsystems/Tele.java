@@ -59,11 +59,11 @@ public class Tele extends CommandOpMode {
      * LEAD_S = loop delay + servo response. Tune: spin the robot in place and raise LEAD_S until
      * the turret stops trailing the goal. 0 = off.
      */
-    public static double TURRET_LEAD_S = 0.08;
+    public static double TURRET_LEAD_S = 0.05;
     /** How fast omega changes (rad/s^2), and the average loop time (s). */
     /** Better turret feedforward for spinning fast. false = the old one (omega * TURRET_LEAD_S). */
     public static boolean USE_FAST_SPIN_FF = false;
-    double alpha = 0, loopTime = 0.06;
+    double alpha = 0, loopTime = 0.05;
     long lastVelNs = 0;
 
     /** Driving acceleration for the turret (only the turret, not RPM / hood). false = speed only. */
@@ -71,13 +71,13 @@ public class Tele extends CommandOpMode {
 
     public static double DEADBAND_TRUE = 2;
     /** Low pass filter of the acceleration, s. Bigger = calmer turret, but reacts later. */
-    public static double ACCEL_LPF_S = 0.7;
+    public static double ACCEL_LPF_S = 0.8;
     /** Filtered driving acceleration, field x/y, in/s^2. */
     double ax = 0, ay = 0;
     /** Switch for the turret feedforward above: false = aim with the current heading only. Tunable on the dashboard. */
     public static boolean USE_TURRET_FF = true;
     /** Last robot turn rate used for the prediction, rad/s (telemetry). */
-    public static double TURRET_VEL_LEAD_S = 0.5;
+    public static double TURRET_VEL_LEAD_S = 0.3;
     /** Switch for the driving speed compensation above: false = aim from the current position. Tunable on the dashboard. */
     public static boolean USE_TURRET_VEL_FF = true;
     /**
@@ -195,7 +195,7 @@ public class Tele extends CommandOpMode {
         r.f.update(is.tavalug.isDown());
 
         // The goal never changes in the middle of a shot.
-        if ((gamepad1.bWasPressed() || gamepad2.bWasPressed()) && !shooting) {
+        if ((gamepad1.bWasPressed() || gamepad2.bWasPressed()) && !hoodActive) {
             Goal = ShootingCalc.other(alliance, Goal);
         }
     }
@@ -223,6 +223,7 @@ public class Tele extends CommandOpMode {
         // RPM + hood keep updating during the shot too, so every ball is compensated while driving.
         shootcalc();
         r.l.updateshooting(flywheelspeed);
+        r.t.setShooting(hoodActive); // no full-turn swing from the trigger press to gate close
         turret();
         r.t.tester();
         r.l.tester();
@@ -403,7 +404,7 @@ public class Tele extends CommandOpMode {
     /** Picks the goal for the robot's side on the first loop, then switches it when the robot crosses FAR_Y (audience side y < FAR_Y, rear side y > FAR_Y). B can still override in between. */
     void autoSwitchGoal() {
         if (!AUTO_SIDE || robopose == null || Goal == null) return;
-        if (shooting) return; // never in the middle of a shot
+        if (hoodActive) return; // never in the middle of a shot (from the trigger press)
         boolean audSide = robopose.y() < FAR_Y;
         if ((lastAudSide == null || audSide != lastAudSide)
                 && audSide != goalName().equals("AUDIENCE")) {

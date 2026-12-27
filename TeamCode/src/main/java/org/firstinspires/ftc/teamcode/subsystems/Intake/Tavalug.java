@@ -54,7 +54,7 @@ public class Tavalug {
         INIT(0.59), //0.7 buna
 
         COLT(0.6),
-        COLLECT_POLLEN(0.56),
+        COLLECT_POLLEN(0.54),
         COLLECT_FLOARE(0.56);// era 0.55 dar nu mergea mereu,
         public double position;
 

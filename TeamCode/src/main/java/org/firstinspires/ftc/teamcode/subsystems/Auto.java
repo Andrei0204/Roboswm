@@ -93,6 +93,7 @@ public class Auto extends CommandOpMode {
         // RPM + hood keep updating during the shot too, same as Tele.
         shootcalc();
         r.l.updateshooting(flywheelspeed);
+        r.t.setShooting(hoodActive); // no full-turn swing from launch() to gate close
         turret();
         r.t.tester();
         r.l.tester();

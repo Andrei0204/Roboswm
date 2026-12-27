@@ -39,26 +39,26 @@ public class Launcher {
     // ---- Feedforward at NOMINAL_VOLTAGE: power = kS + kV * rpm ----
     // OUR values, not 23849's: they depend on the flywheel, gearing and motors.
     // 0.000264 at 13.2 V is the same as the old 0.00024 at 12 V.
-    public static double kV = 0.00019;
+    public static double kV = 0.00020;
     public static double kS = 0;
     // ---- Feedback ----
     // 23849 use 0.00655 per tick/s. In our unit: 0.00655 * 28 ticks / 60 s = 0.00306 per RPM.
-    public static double kP = 0.0028;
+    public static double kP = 0.002;
     public static double kI = 0;
     public static double kD = 0;
     /** The most power the integral may add or remove. */
     public static double I_MAX_POWER = 0.2;
 
     /** Battery voltage the gains are written for (23849 use 13.2). Change it only together with kV. */
-    public static double NOMINAL_VOLTAGE = 13   ;
+    public static double NOMINAL_VOLTAGE = 12.7   ;
     /**
      * Most volts the flywheel may use, so it recovers after a ball the same way on a full and on a
      * weak battery. Set it to about the lowest voltage seen while shooting on a weak battery.
      */
-    public static double MAX_VOLTS = 10.7;
+    public static double MAX_VOLTS = 11;
     /** Battery read this often, lightly filtered: new = 0.5 * old + 0.5 * reading. false*/
     public static long VOLTAGE_READ_MS = 40;
-    public static double VOLTAGE_FILTER = 0.4;
+    public static double VOLTAGE_FILTER = 0.7;
     /** Less recovery voltage than this (volts above what holding the target needs) = warn. */
     public static double LOW_HEADROOM_VOLTS = 1.0;
 

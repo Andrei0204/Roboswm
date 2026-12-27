@@ -42,6 +42,11 @@ public class Turret {
     // (before, MAX_DEG was 200 but the servos stop at 185: 185..200 was silently clamped).
     public static double MIN_DEG = -195;
     public static double MAX_DEG = 195;
+    /**
+     * During a shot the turret never swings a full turn around to the other end of its range: it stops
+     * at the limit and goes around after the shot. false = the old behaviour (can swing mid-shot).
+     */
+    public static boolean NO_LOOP_WHILE_SHOOTING = true;
 
     // Encoder ticks per turret degree = 8192 ticks/rev * 2.923 encoder revs per turret rev / 360.
     public static double    TICKS_PER_DEG = 8192 * 2.923 / 360.0;
@@ -68,6 +73,7 @@ public class Turret {
     private final boolean useEncoder;
 
     private double target = 0;
+    private boolean shooting = false; // a shot is in progress: no full-turn swings
     private boolean enabled = false; // stays unpowered until a target is set
     private double servoPosition = Double.NaN; // last position sent to both servos
 
@@ -107,6 +113,11 @@ public class Turret {
         return encoder.getCurrentPosition() / TICKS_PER_DEG;
     }
 
+    /** Call every loop before setTargetDegrees(): true from the trigger press to the gate closing. */
+    public void setShooting(boolean shooting) {
+        this.shooting = shooting;
+    }
+
     public void setTargetDegrees(double degrees) {
         setTargetDegrees(degrees, DEADBAND_DEG);
     }
@@ -114,7 +125,9 @@ public class Turret {
     /** Same, with its own deadband (Tele uses a small one, so the turret moves smoothly while spinning). */
     public void setTargetDegrees(double degrees, double deadband) {
         if (Double.isNaN(degrees)) return;
-        double t = limit(degrees, enabled ? target : 0);
+        double t = shooting && enabled && NO_LOOP_WHILE_SHOOTING
+                ? limitNoLoop(degrees, target)
+                : limit(degrees, enabled ? target : 0);
         // Deadband: ignore changes smaller than DEADBAND_DEG from the last accepted target.
         if (!enabled || Math.abs(t - target) >= deadband) target = t;
         enabled = true;
@@ -143,6 +156,13 @@ public class Turret {
         double toMax = Math.abs(wrap180(a - hi));
         double toMin = Math.abs(wrap180(a - lo));
         return toMax <= toMin ? hi : lo;
+    }
+
+    /** Shortest way from the current target, stopped at the limit instead of going around. */
+    private static double limitNoLoop(double degrees, double current) {
+        double lo = Math.max(MIN_DEG, servoMinDeg());
+        double hi = Math.min(MAX_DEG, servoMaxDeg());
+        return clamp(current + wrap180(degrees - current), lo, hi);
     }
 
     /** Turret degrees per servo-horn degree: (60/20) * (31/76) = 1.224. */
